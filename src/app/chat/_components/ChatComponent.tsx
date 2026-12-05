@@ -7,6 +7,7 @@ import EmptyState from './EmptyState';
 import MessageList from './MessageList';
 import { useChatHistory } from '../_hooks/useChatHistory';
 import { useChatStream } from '../_hooks/useChatStream';
+import { useComposerAttachments } from '../_hooks/useComposerAttachments';
 import { useSetupState } from '../_hooks/useSetupState';
 import {
   clearChatDraft,
@@ -72,6 +73,8 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
     continueLastGeneration,
     showRetry,
     showContinue,
+    activeModel,
+    activeProvider,
   } = useChatStream({
     chatId,
     messages,
@@ -83,6 +86,27 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
     focusComposer,
     resetSignal,
   });
+
+  const {
+    attachments,
+    readyAttachments,
+    uploading: attachmentsUploading,
+    notice: attachmentNotice,
+    dismissNotice: dismissAttachmentNotice,
+    addFiles: addAttachments,
+    remove: removeAttachment,
+    retry: retryAttachment,
+    clear: clearAttachments,
+  } = useComposerAttachments();
+
+  const handleSend = async () => {
+    // The composer blocks sending while an upload is in flight, but a
+    // programmatic call must never strand a half-uploaded file either.
+    if (attachmentsUploading) return;
+    const sent = await sendMessage(undefined, readyAttachments);
+    // Keep the stored copies: the persisted user turn now references them.
+    if (sent) clearAttachments();
+  };
 
   // The greeting persona follows the profile display name, mirroring the
   // Sidebar's profile-state subscription. The ref keeps the random picks
@@ -120,6 +144,12 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
     // carries over; reading the new key there would blank the box under the
     // user's cursor. Every other route change loads that conversation's draft.
     const createdConversation = previousChatId === undefined && chatId !== undefined;
+    // A route change between existing conversations discards attachments the
+    // user staged but never sent. The first send is excluded: its files are
+    // already referenced by the turn that just persisted.
+    if (!createdConversation) {
+      clearAttachments({ deleteStored: true });
+    }
     let draft = createdConversation
       ? inputRef.current
       : readChatDraft(defaultDraftStorage(), chatId);
@@ -138,7 +168,7 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
     // Writing here also persists a prefill (or the carried-over text) under the
     // current key, so a route change mid-edit cannot strand it.
     if (draft) writeChatDraft(defaultDraftStorage(), chatId, draft);
-  }, [chatId]);
+  }, [chatId, clearAttachments]);
 
   useEffect(() => {
     const handleNewChat = () => {
@@ -146,13 +176,14 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
       // A fresh chat should not resurrect text left in the unsaved composer
       // from an earlier visit to /chat.
       clearChatDraft(defaultDraftStorage(), undefined);
+      clearAttachments({ deleteStored: true });
       setGreeting(getRandomGreeting(displayNameRef.current));
       setCurrentQuote(MARKET_QUOTES[Math.floor(Math.random() * MARKET_QUOTES.length)]);
       textareaRef.current?.focus();
     };
     window.addEventListener(NEW_CHAT_EVENT, handleNewChat);
     return () => window.removeEventListener(NEW_CHAT_EVENT, handleNewChat);
-  }, [setInput]);
+  }, [setInput, clearAttachments]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -221,9 +252,18 @@ export default function ChatComponent({ chatId }: { chatId?: string }) {
           setInput={setInput}
           loading={loading}
           stopping={stopping}
-          onSend={() => sendMessage()}
+          onSend={handleSend}
           onStop={stopStreaming}
           textareaRef={textareaRef}
+          attachments={attachments}
+          attachmentsUploading={attachmentsUploading}
+          attachmentNotice={attachmentNotice}
+          onDismissAttachmentNotice={dismissAttachmentNotice}
+          onAddFiles={addAttachments}
+          onRemoveAttachment={removeAttachment}
+          onRetryAttachment={retryAttachment}
+          activeModel={activeModel}
+          activeProvider={activeProvider}
         />
       </div>
 

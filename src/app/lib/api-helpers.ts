@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server';
+import {
+  ChatAttachmentValidationError,
+  parseChatAttachmentRefs,
+  type ChatAttachmentRef,
+} from '@/shared/chat-attachments';
 
 export const MAX_REQUEST_BODY_BYTES = 256 * 1024;
 export const MAX_CHAT_MESSAGE_CHARS = 16_000;
@@ -97,7 +102,9 @@ export interface ChatInterruptedContext {
 
 export interface ChatRequestBody {
   message: string;
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  history?: Array<{ role: 'user' | 'assistant'; content: string; attachments?: ChatAttachmentRef[] }>;
+  /** Files the user attached to this turn. */
+  attachments?: ChatAttachmentRef[];
   model?: string;
   /** Unfinished answer text a Continue resumes instead of re-answering. */
   continueFrom?: string;
@@ -111,13 +118,28 @@ export interface ChatTitleRequestBody {
   existingTitles?: string[];
 }
 
+function parseAttachmentsField(value: unknown, label: string): ChatAttachmentRef[] | undefined {
+  try {
+    return parseChatAttachmentRefs(value);
+  } catch (error) {
+    if (error instanceof ChatAttachmentValidationError) {
+      throw new InvalidRequestBodyError(`${label}: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 export function validateChatRequestBody(body: unknown): ChatRequestBody {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new InvalidRequestBodyError('Request body must be an object');
   }
 
   const candidate = body as Record<string, unknown>;
-  if (typeof candidate.message !== 'string' || !candidate.message.trim()) {
+  const attachments = parseAttachmentsField(candidate.attachments, 'Attachments');
+  if (
+    typeof candidate.message !== 'string' ||
+    (!candidate.message.trim() && !attachments?.length)
+  ) {
     throw new InvalidRequestBodyError('Message is required');
   }
   if (candidate.message.length > MAX_CHAT_MESSAGE_CHARS) {
@@ -129,7 +151,7 @@ export function validateChatRequestBody(body: unknown): ChatRequestBody {
     if (!Array.isArray(candidate.history) || candidate.history.length > MAX_CHAT_HISTORY_MESSAGES) {
       throw new InvalidRequestBodyError(`History must contain at most ${MAX_CHAT_HISTORY_MESSAGES} messages`);
     }
-    history = candidate.history.map((entry) => {
+    history = candidate.history.map((entry, index) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         throw new InvalidRequestBodyError('History entries must be objects');
       }
@@ -140,7 +162,12 @@ export function validateChatRequestBody(body: unknown): ChatRequestBody {
       if (message.content.length > MAX_CHAT_MESSAGE_CHARS) {
         throw new InvalidRequestBodyError(`History content exceeds ${MAX_CHAT_MESSAGE_CHARS} characters`);
       }
-      return { role: message.role, content: message.content };
+      const attachments = parseAttachmentsField(message.attachments, `History message ${index + 1}`);
+      return {
+        role: message.role,
+        content: message.content,
+        ...(attachments?.length ? { attachments } : {}),
+      };
     });
   }
 
@@ -200,7 +227,14 @@ export function validateChatRequestBody(body: unknown): ChatRequestBody {
     }
   }
 
-  return { message: candidate.message.trim(), history, model, continueFrom, interrupted };
+  return {
+    message: candidate.message.trim(),
+    history,
+    attachments: attachments?.length ? attachments : undefined,
+    model,
+    continueFrom,
+    interrupted,
+  };
 }
 
 export function validateChatTitleRequestBody(body: unknown): ChatTitleRequestBody {

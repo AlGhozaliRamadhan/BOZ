@@ -42,6 +42,31 @@ describe('bounded API body parsing', () => {
     expect(() => validateChatRequestBody({ message: 'ok', model: 'bad\nmodel' })).toThrow(/Model/);
   });
 
+  it('accepts an attachment-only turn and validates every stored reference', () => {
+    const attachment = {
+      id: '3f2b8c1e-5a7d-4c9b-8e1f-2a3b4c5d6e7f',
+      name: 'prices.csv',
+      bytes: 128,
+      mediaType: 'text/csv',
+      kind: 'file' as const,
+    };
+    expect(validateChatRequestBody({ message: '', attachments: [attachment] })).toMatchObject({
+      message: '',
+      attachments: [attachment],
+    });
+    expect(() => validateChatRequestBody({ message: '   ' })).toThrow(/Message is required/);
+    expect(() => validateChatRequestBody({
+      message: 'x',
+      attachments: [{ ...attachment, id: '../../etc/passwd' }],
+    })).toThrow(/Attachments: Attachment 1 has an invalid id/);
+    expect(validateChatRequestBody({
+      message: 'x',
+      history: [{ role: 'user', content: 'prior', attachments: [attachment] }],
+    })).toMatchObject({
+      history: [{ role: 'user', content: 'prior', attachments: [attachment] }],
+    });
+  });
+
   it('accepts only a small, well-formed title conversation', () => {
     expect(validateChatTitleRequestBody({
       messages: [

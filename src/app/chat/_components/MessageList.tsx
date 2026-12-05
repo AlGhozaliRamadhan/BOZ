@@ -3,9 +3,12 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { ThoughtAccordion } from '../../components/ui/ThoughtAccordion';
 import { formatContent, formatMessageDate } from '../_lib/chat-format';
+import { attachmentIconClass } from '../_lib/attachment-icons';
 import type { ChatMessage } from '../_lib/chat-types';
 import type { StreamRetryState, ThoughtStep } from '../_lib/chat-stream-manager';
+import { chatAttachmentUrl, formatAttachmentBytes } from '@/shared/chat-attachments';
 import type { ToolResult } from '@/shared/chat-tool-results';
+import AttachmentLightbox from './AttachmentLightbox';
 import styles from './MessageList.module.css';
 
 /**
@@ -86,6 +89,7 @@ export default function MessageList({
 }: MessageListProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [stoppingElapsedSec, setStoppingElapsedSec] = useState(0);
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   // An omitted prop and `null` mean the same thing here: no retry in flight.
   const retryRemainingSec = useRetryCountdown(streamRetry ?? null);
 
@@ -214,7 +218,51 @@ export default function MessageList({
             </div>
           ) : (
             <div className={styles['chat-user-message']}>
-              <span>{msg.content}</span>
+              {msg.attachments && msg.attachments.length > 0 && (
+                <div className={styles['chat-user-attachments']}>
+                  {msg.attachments
+                    .filter((attachment) => attachment.kind === 'image')
+                    .map((attachment) => (
+                      <button
+                        key={attachment.id}
+                        type="button"
+                        className={styles['chat-user-image']}
+                        onClick={() => setPreviewImage({
+                          src: chatAttachmentUrl(attachment.id),
+                          alt: attachment.name,
+                        })}
+                        title={`Preview ${attachment.name}`}
+                        aria-label={`Preview ${attachment.name}`}
+                      >
+                        <img
+                          src={chatAttachmentUrl(attachment.id)}
+                          alt={attachment.name}
+                          loading="lazy"
+                        />
+                      </button>
+                    ))}
+                  {msg.attachments
+                    .filter((attachment) => attachment.kind !== 'image')
+                    .map((attachment) => (
+                      <a
+                        key={attachment.id}
+                        className={styles['chat-user-file']}
+                        href={`${chatAttachmentUrl(attachment.id)}?download=1`}
+                        download={attachment.name}
+                        title={`Download ${attachment.name}`}
+                      >
+                        <i className={attachmentIconClass(attachment.name)} aria-hidden="true"></i>
+                        <span className={styles['chat-user-file-text']}>
+                          <span className={styles['chat-user-file-name']}>{attachment.name}</span>
+                          <span className={styles['chat-user-file-meta']}>
+                            {formatAttachmentBytes(attachment.bytes)}
+                          </span>
+                        </span>
+                      </a>
+                    ))}
+                </div>
+              )}
+              {msg.content && <span>{msg.content}</span>}
               {formatMessageDate(msg.createdAt) && (
                 <time dateTime={new Date(msg.createdAt!).toISOString()} className={styles['chat-user-time']}>
                   {formatMessageDate(msg.createdAt)}
@@ -321,6 +369,14 @@ export default function MessageList({
       )}
 
       <div ref={endRef} />
+
+      {previewImage && (
+        <AttachmentLightbox
+          src={previewImage.src}
+          alt={previewImage.alt}
+          onClose={() => setPreviewImage(null)}
+        />
+      )}
     </>
   );
 }

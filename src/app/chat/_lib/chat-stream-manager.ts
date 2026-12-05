@@ -17,6 +17,7 @@ import {
   removeAssistantMessage,
 } from './chat-sessions';
 import type { ChatMessage } from './chat-types';
+import type { ChatAttachmentRef } from '@/shared/chat-attachments';
 
 import {
   buildPausedChatResponse,
@@ -112,7 +113,9 @@ export interface StreamContinuation {
 export interface StreamRequest {
   sessionId: string;
   command: string;
-  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  history: Array<{ role: 'user' | 'assistant'; content: string; attachments?: ChatAttachmentRef[] }>;
+  /** Files the user attached to this turn. */
+  attachments?: ChatAttachmentRef[];
   effort: string;
   thinking: boolean;
   model?: string;
@@ -421,7 +424,7 @@ function persistProgress(
  * happens before the append so `messageIndex` stays valid.
  */
 export function startStream(request: StreamRequest): boolean {
-  const { sessionId, command, history, effort, thinking, model, startedAt, continueFrom, interrupted } = request;
+  const { sessionId, command, history, attachments, effort, thinking, model, startedAt, continueFrom, interrupted } = request;
   if (activeStreams.has(sessionId)) return false;
 
   const seededContent = continueFrom?.content ?? '';
@@ -470,6 +473,7 @@ export function startStream(request: StreamRequest): boolean {
   void runStream(sessionId, handle, {
     command,
     history,
+    attachments,
     effort,
     thinking,
     model,
@@ -485,6 +489,7 @@ async function runStream(
   params: {
     command: string;
     history: StreamRequest['history'];
+    attachments?: ChatAttachmentRef[];
     effort: string;
     thinking: boolean;
     model?: string;
@@ -598,7 +603,12 @@ async function runStream(
       signal: controller.signal,
       body: JSON.stringify({
         message: params.command,
-        history: params.history.map(({ role, content }) => ({ role, content })),
+        history: params.history.map(({ role, content, attachments }) => ({
+          role,
+          content,
+          ...(attachments?.length ? { attachments } : {}),
+        })),
+        attachments: params.attachments?.length ? params.attachments : undefined,
         effort: params.effort,
         thinking: params.thinking,
         model: params.model || undefined,

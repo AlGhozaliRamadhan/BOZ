@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MAX_REQUEST_BODY_BYTES } from '@/app/lib/api-helpers';
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@/shared/chat-attachments';
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * The single multipart exception to the JSON-only write boundary. It takes its
+ * own, larger body cap; every other unsafe request stays JSON and 256 KB.
+ */
+const ATTACHMENT_UPLOAD_PATH = '/api/chat/attachments';
 
 function parseLoopbackHost(rawHost: string | null): URL | null {
   if (!rawHost || /[\s,]/.test(rawHost)) return null;
@@ -43,16 +50,30 @@ export function proxy(request: NextRequest) {
     return deny('Browser API writes require a same-origin Origin header');
   }
 
+  const isAttachmentUpload =
+    request.method === 'POST' && request.nextUrl.pathname === ATTACHMENT_UPLOAD_PATH;
+
   const declaredLength = request.headers.get('content-length');
   if (declaredLength !== null) {
     const parsedLength = Number(declaredLength);
     if (!Number.isSafeInteger(parsedLength) || parsedLength < 0) return deny('Invalid Content-Length', 400);
-    if (parsedLength > MAX_REQUEST_BODY_BYTES) return deny('Request body is too large', 413);
+    const maxBytes = isAttachmentUpload ? MAX_ATTACHMENT_UPLOAD_BYTES : MAX_REQUEST_BODY_BYTES;
+    if (parsedLength > maxBytes) return deny('Request body is too large', 413);
   }
 
-  if (UNSAFE_METHODS.has(request.method) && declaredLength !== '0' && request.body) {
+  // `request.body` alone is not a reliable signal: NextRequest can expose a
+  // body stream for a bodiless DELETE. A real body always carries framing
+  // (length/chunking) or a media type, so require one of those before
+  // enforcing the type. This keeps bodyless writes working without letting a
+  // form-encoded cross-site post slip past the media-type gate.
+  const declaresBody =
+    (declaredLength !== null && declaredLength !== '0') ||
+    request.headers.has('transfer-encoding') ||
+    (request.body !== null && request.headers.has('content-type'));
+  if (UNSAFE_METHODS.has(request.method) && declaresBody) {
     const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
-    if (mediaType !== 'application/json') return deny('Content-Type must be application/json', 415);
+    const requiredType = isAttachmentUpload ? 'multipart/form-data' : 'application/json';
+    if (mediaType !== requiredType) return deny(`Content-Type must be ${requiredType}`, 415);
   }
 
   return NextResponse.next();

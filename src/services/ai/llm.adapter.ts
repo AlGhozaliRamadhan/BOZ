@@ -124,6 +124,32 @@ export function providerHonorsToolChoice(provider: string): boolean {
 }
 
 /**
+ * Projects typed messages onto the OpenAI-compatible wire shape.
+ *
+ * Providers only ever see `images` if the engine put them on the message, and
+ * the engine only does that after the vision gate passes. Everything else is
+ * passed through untouched, so this cannot alter a text-only request.
+ */
+function toOpenAiMessages(messages: LLMMessage[]): Array<Record<string, unknown>> {
+  return messages.map((message) => {
+    if (!message.images?.length) return message as unknown as Record<string, unknown>;
+    const { images: _images, ...rest } = message;
+    return {
+      ...rest,
+      content: [
+        ...(typeof message.content === 'string' && message.content.length > 0
+          ? [{ type: 'text', text: message.content }]
+          : []),
+        ..._images.map((image) => ({
+          type: 'image_url',
+          image_url: { url: `data:${image.mediaType};base64,${image.base64}` },
+        })),
+      ],
+    };
+  });
+}
+
+/**
  * Whether a failed call looks like the *payload* was rejected — the router's
  * model cannot take `tools`/`tool_choice` — rather than the credentials, the
  * model ID, or the network. Only this class is worth retrying toolless.
@@ -202,7 +228,7 @@ export class LLMAdapter {
     const { client, model } = this.cloudClient(provider);
     const params: Record<string, unknown> = {
       model: sanitizeOpenRouterModelId(options.model ?? model),
-      messages: options.messages,
+      messages: toOpenAiMessages(options.messages),
       temperature: options.temperature,
       max_tokens: options.maxTokens,
     };
@@ -225,7 +251,7 @@ export class LLMAdapter {
     const { client, model } = this.cloudClient(provider);
     const params: Record<string, unknown> = {
       model: sanitizeOpenRouterModelId(options.model ?? model),
-      messages: options.messages,
+      messages: toOpenAiMessages(options.messages),
       temperature: options.temperature,
       max_tokens: options.maxTokens,
       stream: true,
@@ -258,7 +284,7 @@ export class LLMAdapter {
     const { client, model } = this.cloudClient(provider);
     const response: any = await client.chat.completions.create({
       model: sanitizeOpenRouterModelId(options.model ?? model),
-      messages: options.messages as never,
+      messages: toOpenAiMessages(options.messages) as never,
       ...(options.tools?.length
         ? { tools: options.tools as never, tool_choice: options.toolChoice as never }
         : {}),
@@ -298,7 +324,7 @@ export class LLMAdapter {
       if (!modelName) throw new Error('No custom model configured. Set CUSTOM_AI_MODEL or pick a model in chat.');
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
       };
@@ -316,7 +342,7 @@ export class LLMAdapter {
       const modelName = model ?? config.nvidia.model;
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
       };
@@ -361,7 +387,7 @@ export class LLMAdapter {
         `${config.aiEndpoint.replace(/\/$/, '')}/api/chat`,
         {
           model: model ?? config.aiModel,
-          messages,
+          messages: toOpenAiMessages(messages),
           stream: false,
         },
         { timeout: this.timeoutMs },
@@ -373,7 +399,7 @@ export class LLMAdapter {
     if (!config.github.token) throw new Error('No GitHub token configured');
     const githubBody: Record<string, any> = {
       model: model ?? config.github.model,
-      messages,
+      messages: toOpenAiMessages(messages),
       temperature,
       max_tokens: maxTokens,
       ...(options.responseFormat === 'json' ? { response_format: { type: 'json_object' } } : {}),
@@ -414,7 +440,7 @@ export class LLMAdapter {
       if (!modelName) throw new Error('No custom model configured. Set CUSTOM_AI_MODEL or pick a model in chat.');
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
         stream: true,
@@ -434,7 +460,7 @@ export class LLMAdapter {
       const modelName = model ?? config.nvidia.model;
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
         stream: true,
@@ -488,7 +514,7 @@ export class LLMAdapter {
     const modelName = model ?? config.github.model;
     const params: Record<string, any> = {
       model: modelName,
-      messages: messages as any,
+      messages: toOpenAiMessages(messages) as any,
       temperature,
       max_tokens: maxTokens,
       stream: true,
@@ -537,7 +563,7 @@ export class LLMAdapter {
       if (!modelName) throw new Error('No custom model configured. Set CUSTOM_AI_MODEL or pick a model in chat.');
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
       };
@@ -572,7 +598,7 @@ export class LLMAdapter {
       const modelName = model ?? config.nvidia.model;
       const params: Record<string, any> = {
         model: modelName,
-        messages: messages as any,
+        messages: toOpenAiMessages(messages) as any,
         temperature,
         max_tokens: maxTokens,
       };
@@ -617,7 +643,7 @@ export class LLMAdapter {
     if (!config.github.token) throw new Error('No GitHub token configured');
     const githubBody: Record<string, any> = {
       model: model ?? config.github.model,
-      messages,
+      messages: toOpenAiMessages(messages),
       temperature,
       max_tokens: maxTokens,
     };
@@ -800,9 +826,26 @@ export class LLMAdapter {
         })),
       };
     }
+    const role: 'user' | 'assistant' = message.role === 'assistant' ? 'assistant' : 'user';
+    if (role !== 'user' || !message.images?.length) {
+      return {
+        role,
+        content: message.content ?? '',
+      };
+    }
     return {
-      role: message.role === 'assistant' ? 'assistant' : 'user',
-      content: message.content ?? '',
+      role,
+      content: [
+        ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+        ...message.images.map((image) => ({
+          type: 'image' as const,
+          source: {
+            type: 'base64' as const,
+            media_type: image.mediaType,
+            data: image.base64,
+          },
+        })),
+      ],
     };
   }
 
@@ -881,7 +924,7 @@ export class LLMAdapter {
 
     const res = await axios.post(
       `${config.aiEndpoint.replace(/\/$/, '')}/api/chat`,
-      { model: modelOverride ?? config.aiModel, messages: injected, stream: false },
+      { model: modelOverride ?? config.aiModel, messages: toOpenAiMessages(injected), stream: false },
       { timeout: this.timeoutMs },
     );
     const raw: string = res.data.message?.content ?? res.data.response ?? '';

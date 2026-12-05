@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendAssistantMessage,
+  CHAT_SESSIONS_KEY,
   deleteSessionById,
   getSessionStatus,
   loadListedSessions,
@@ -23,6 +24,34 @@ function fakeStorage(): ChatSessionStorage {
 }
 
 describe('chat sessions', () => {
+  it('keeps valid attachment refs and drops malformed ones on read', () => {
+    const storage = fakeStorage();
+    const attachment = {
+      id: '3f2b8c1e-5a7d-4c9b-8e1f-2a3b4c5d6e7f',
+      name: 'prices.csv',
+      bytes: 128,
+      mediaType: 'text/csv',
+      kind: 'file',
+    };
+    storage.setItem(CHAT_SESSIONS_KEY, JSON.stringify([
+      {
+        id: 'with-attachments',
+        title: 'Attachments',
+        messages: [
+          { role: 'user', content: '', attachments: [attachment] },
+          { role: 'user', content: 'legacy', attachments: [{ ...attachment, id: '../../etc/passwd' }] },
+        ],
+        updatedAt: 1,
+      },
+    ]));
+
+    const session = readSessions(storage)[0];
+    expect(session.messages[0].attachments).toEqual([attachment]);
+    expect(session.messages[0].content).toBe('');
+    expect(session.messages[1].attachments).toBeUndefined();
+    expect(session.messages[1].content).toBe('legacy');
+  });
+
   it('rolls up streaming while generating and done after completion', () => {
     const storage = fakeStorage();
     upsertSession(storage, {

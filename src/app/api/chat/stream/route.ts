@@ -154,6 +154,7 @@ export async function POST(request: NextRequest) {
         for await (const event of engine.run({
           message: body.message,
           history: body.history,
+          attachments: body.attachments,
           effort,
           thinking,
           model: body.model,
