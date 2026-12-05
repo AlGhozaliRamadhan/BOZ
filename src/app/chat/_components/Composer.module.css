@@ -169,6 +169,349 @@
   cursor: wait;
 }
 
+/* === ATTACHMENTS (composer rail, add menu, drop target) ==================== */
+
+/* Anchored above the "+" button, floating rather than joined to the composer
+   so opening it does not resize the box under the user's cursor. */
+.chat-add-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 264px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--surface-gradient);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.9);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  animation: slideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.chat-add-menu-label {
+  padding: 6px 10px 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.chat-add-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.chat-add-menu-item:hover,
+.chat-add-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.chat-add-menu-item > i {
+  width: 20px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.chat-add-menu-item:hover > i {
+  color: #ffffff;
+}
+
+.chat-add-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.chat-add-menu-hint {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-add-menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.chat-attachment-area {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 2px 2px 8px;
+}
+
+.chat-attachment-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.chat-attachment-notice > i {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.chat-attachment-notice > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-attachment-notice-dismiss {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.chat-attachment-notice-dismiss:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.chat-attachment-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-attachment-item {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  flex-shrink: 0;
+}
+
+.chat-attachment-thumb {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  cursor: zoom-in;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-attachment-thumb:disabled {
+  cursor: default;
+}
+
+.chat-attachment-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.chat-attachment-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 7, 12, 0.62);
+  pointer-events: none;
+}
+
+.chat-attachment-overlay-error {
+  background: rgba(6, 7, 12, 0.78);
+  pointer-events: auto;
+}
+
+.chat-attachment-retry {
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-attachment-retry:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.chat-attachment-remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 19px;
+  height: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: #171821;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 9px;
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.chat-attachment-remove:hover {
+  background: #fe4a5f;
+  color: #ffffff;
+}
+
+.chat-attachment-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 250px;
+  min-width: 0;
+  padding: 8px 28px 8px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.chat-attachment-card-error {
+  border-color: rgba(254, 74, 95, 0.45);
+  background: rgba(254, 74, 95, 0.07);
+}
+
+.chat-attachment-card-icon {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.chat-attachment-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.chat-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.chat-attachment-meta {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-attachment-meta-error {
+  color: #ff8b97;
+  white-space: normal;
+}
+
+.chat-attachment-card .chat-attachment-retry {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 1px 7px;
+  font-size: 9.5px;
+}
+
+.chat-attachment-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.chat-composer-dragging {
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 18px 50px -10px rgba(0, 0, 0, 0.9);
+}
+
+.chat-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.45);
+  border-radius: 20px;
+  background: rgba(8, 9, 16, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.chat-drop-overlay > i {
+  font-size: 17px;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-add-menu { animation: none; }
+  .chat-attachment-thumb,
+  .chat-attachment-remove,
+  .chat-add-menu-item { transition: none; }
+}
+
 /* === SLASH COMMANDS POPUP ================================================= */
 .chat-slash-menu {
   position: absolute;

@@ -54,6 +54,15 @@ import type { LLMMessage, RawToolCall } from '@/types/llm.types';
 import { getThoughtPrompt, getReasoningPassPrompt, type ThoughtEffort } from '@/shared/thought-prompts';
 import { runToolWithRetries, type ToolRetryNotice } from '@/shared/tool-retry';
 
+import {
+  buildAttachmentPrompt,
+  MAX_ATTACHMENT_TEXT_TOTAL_CHARS,
+  supportsImageInput,
+  type ChatAttachmentRef,
+  type ChatAttachmentPrompt,
+} from '@/shared/chat-attachments';
+import { loadAttachmentContents } from '@/services/chat/attachment.service';
+
 import { answerCheck, type AnswerCheckToolCall } from '@/shared/answer-check';
 import { isPlainQuestion, isSocialMessage } from '@/shared/chat-question';
 import { buildInterruptedRunBlock, type InterruptedRun } from '@/shared/chat-interrupted';
@@ -392,7 +401,9 @@ export class WebChatEngine {
 
   async *run(params: {
     message: string;
-    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    history?: Array<{ role: 'user' | 'assistant'; content: string; attachments?: ChatAttachmentRef[] }>;
+    /** Files the user attached to this turn. */
+    attachments?: ChatAttachmentRef[];
     effort?: ThoughtEffort;
     thinking?: boolean;
     model?: string;
@@ -427,7 +438,12 @@ export class WebChatEngine {
         throw new DOMException('Chat generation aborted', 'AbortError');
       }
     };
-    const { message, history } = params;
+    const { history } = params;
+    // An attachment-only turn has no typed text. Give the model a concrete
+    // instruction instead of an empty user message, while the transcript keeps
+    // the blank text the user actually sent and shows the file cards instead.
+    const message = params.message.trim()
+      || (params.attachments?.length ? 'Review the attached file(s).' : '');
     const effort: ThoughtEffort = params.effort ?? 'Max';
     const thinkingEnabled = params.thinking !== false;
     const modelOverride = params.model?.trim() || undefined;
@@ -540,6 +556,37 @@ export class WebChatEngine {
       interruptedBlock = '';
     }
 
+    // ── Attachments ─────────────────────────────────────────────────────────
+    // The request carries references, never file bytes: stored copies are
+    // resolved here by id. Text files are inlined under one shared budget;
+    // images travel natively only when the resolved route can accept them,
+    // and otherwise the prompt states the omission explicitly.
+    const attachmentModel = modelOverride ?? config.aiModel;
+    const attachmentImagesSupported = supportsImageInput(config.aiProvider, attachmentModel);
+    let attachmentTextBudget = MAX_ATTACHMENT_TEXT_TOTAL_CHARS;
+    const expandAttachments = async (
+      refs: readonly ChatAttachmentRef[] | undefined,
+      includeImages: boolean,
+      imageContext: 'current' | 'history' = 'current',
+    ): Promise<ChatAttachmentPrompt> => {
+      if (!refs?.length) return { text: '', images: [] };
+      try {
+        const loaded = await loadAttachmentContents(refs, {
+          includeImages,
+          maxTextChars: attachmentTextBudget,
+        });
+        attachmentTextBudget = Math.max(0, attachmentTextBudget - loaded.usedTextChars);
+        return buildAttachmentPrompt(loaded.entries, { imageSupport: includeImages, imageContext });
+      } catch {
+        // A missing/unreadable attachment must never fail the turn.
+        return { text: '', images: [] };
+      }
+    };
+
+    // The current turn has first claim on the text budget so a long thread of
+    // earlier attachments can never crowd out what the user just sent.
+    const currentAttachments = await expandAttachments(params.attachments, attachmentImagesSupported);
+
     // ── Build message list ──────────────────────────────────────────────────
     const messages: LLMMessage[] = [
       {
@@ -556,13 +603,29 @@ export class WebChatEngine {
       },
     ];
 
-    if (history?.length) {
-      for (const msg of history.slice(-MAX_HISTORY_MESSAGES)) {
-        messages.push({ role: msg.role, content: msg.content });
-      }
+    const recentHistory = history?.length ? history.slice(-MAX_HISTORY_MESSAGES) : [];
+    const historyAttachmentText = new Map<number, string>();
+    // Newest-first: the most recent earlier turn keeps its file context when
+    // the shared budget runs short.
+    for (let index = recentHistory.length - 1; index >= 0; index--) {
+      const entry = recentHistory[index];
+      if (entry.role !== 'user' || !entry.attachments?.length) continue;
+      const expanded = await expandAttachments(entry.attachments, false, 'history');
+      if (expanded.text) historyAttachmentText.set(index, expanded.text);
     }
+    recentHistory.forEach((msg, index) => {
+      const attachmentText = historyAttachmentText.get(index);
+      messages.push({
+        role: msg.role,
+        content: attachmentText ? `${msg.content}\n\n${attachmentText}` : msg.content,
+      });
+    });
 
-    messages.push({ role: 'user', content: message });
+    messages.push({
+      role: 'user',
+      content: currentAttachments.text ? `${message}\n\n${currentAttachments.text}` : message,
+      ...(currentAttachments.images.length ? { images: currentAttachments.images } : {}),
+    });
 
     // ── Provider preflight: fresh installs often keep stale placeholder
     // model IDs (e.g. "~openai/gpt-latest") or an unset AI_PROVIDER, which

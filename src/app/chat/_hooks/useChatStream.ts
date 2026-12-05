@@ -24,6 +24,7 @@ import {
   writeSessions,
 } from '../_lib/chat-sessions';
 import type { ChatMessage } from '../_lib/chat-types';
+import type { ChatAttachmentRef } from '@/shared/chat-attachments';
 
 /**
  * Title requests in flight, module scope so concurrent hook instances (Strict
@@ -67,6 +68,7 @@ export function useChatStream({
   const [streamRetry, setStreamRetry] = useState<StreamRetryState | null>(null);
   const [reasoningActive, setReasoningActive] = useState(false);
   const [activeModel, setActiveModel] = useState('');
+  const [activeProvider, setActiveProvider] = useState('');
 
   const chatIdRef = useRef<string | undefined>(chatId);
   chatIdRef.current = chatId;
@@ -240,6 +242,7 @@ export function useChatStream({
         if (!res.ok) return;
         const data = await res.json();
         setActiveModel(data.model || '');
+        setActiveProvider(data.provider || '');
       } catch {
         // keep last known model
       }
@@ -357,7 +360,10 @@ export function useChatStream({
     return true;
   }, []);
 
-  const sendMessage = async (override?: string) => {
+  const sendMessage = async (
+    override?: string,
+    attachments?: ChatAttachmentRef[],
+  ): Promise<boolean> => {
     // Manager state is the single-flight source of truth, not view-local
     // loading: a remounted view can have loading=false while a background
     // generation is still running. Never persist a second user turn while
@@ -367,15 +373,21 @@ export function useChatStream({
       const snapshot = getStreamSnapshot(liveTarget);
       applySessionSnapshot(liveTarget, snapshot);
       setLoading(snapshot?.status === 'streaming');
-      return;
+      return false;
     }
-    if (loading) return;
-    if (!override && !input.trim()) return;
+    if (loading) return false;
+    const readyAttachments = attachments?.length ? attachments : undefined;
+    if (!override && !input.trim() && !readyAttachments) return false;
 
     const command = (override ?? input).trim();
     const sentAt = Date.now();
     const thread = messagesRef.current;
-    const userMessage: ChatMessage = { role: 'user', content: command, createdAt: sentAt };
+    const userMessage: ChatMessage = {
+      role: 'user',
+      content: command,
+      createdAt: sentAt,
+      ...(readyAttachments ? { attachments: readyAttachments } : {}),
+    };
     const updatedMessages = [...thread, userMessage];
     setMessages(updatedMessages);
     setInput('');
@@ -407,11 +419,16 @@ export function useChatStream({
         persistSession(targetId, updatedMessages);
       }
 
-      const history = thread.map(({ role, content }) => ({ role, content }));
+      const history = thread.map(({ role, content, attachments: turnAttachments }) => ({
+        role,
+        content,
+        ...(turnAttachments?.length ? { attachments: turnAttachments } : {}),
+      }));
       const started = startStream({
         sessionId: targetId,
         command,
         history,
+        attachments: readyAttachments,
         effort: getEffort(),
         // The Deep Think toggle was removed: the effort tier alone now governs
         // verification passes (Low runs single-pass). Thinking itself stays on
@@ -432,9 +449,11 @@ export function useChatStream({
     } catch (err) {
       console.error('Failed to start chat generation', err);
       setLoading(false);
+      return false;
     } finally {
       focusComposer();
     }
+    return true;
   };
 
   /** Re-issues the last user prompt after an error/interrupt (terminal states never auto-resume). */
@@ -445,8 +464,14 @@ export function useChatStream({
     const thread = session?.messages ?? messagesRef.current;
     const lastUserIndex = [...thread].map((m) => m.role).lastIndexOf('user');
     if (lastUserIndex < 0) return;
-    const command = thread[lastUserIndex].content;
-    const history = thread.slice(0, lastUserIndex).map(({ role, content }) => ({ role, content }));
+    const lastUser = thread[lastUserIndex];
+    const command = lastUser.content;
+    const attachments = lastUser.attachments;
+    const history = thread.slice(0, lastUserIndex).map(({ role, content, attachments: turnAttachments }) => ({
+      role,
+      content,
+      ...(turnAttachments?.length ? { attachments: turnAttachments } : {}),
+    }));
     // The paused answer is stripped from history (so the model never reads
     // BOZ's own "Response paused" notice), but its research and partial text
     // travel separately: a retry continues that work instead of repeating it.
@@ -472,6 +497,7 @@ export function useChatStream({
         sessionId: targetId,
         command,
         history,
+        attachments,
         effort: getEffort(),
         // Same policy as a fresh send: effort tier governs the passes.
         thinking: true,
@@ -522,7 +548,11 @@ export function useChatStream({
     const assistantIndex = thread.length - 1;
     // Everything before the truncated answer — the paused bubble itself is
     // never replayed as context, or the model would read its own notice.
-    const history = thread.slice(0, assistantIndex).map(({ role, content }) => ({ role, content }));
+    const history = thread.slice(0, assistantIndex).map(({ role, content, attachments }) => ({
+      role,
+      content,
+      ...(attachments?.length ? { attachments } : {}),
+    }));
     const command = [...thread.slice(0, assistantIndex)].reverse().find((m) => m.role === 'user')?.content ?? '';
 
     setLoading(true);
@@ -577,6 +607,7 @@ export function useChatStream({
     streamRetry,
     reasoningActive,
     activeModel,
+    activeProvider,
     sendMessage,
     stopStreaming,
     retryLastGeneration,

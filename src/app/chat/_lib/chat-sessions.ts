@@ -19,6 +19,7 @@ import type { AssistantMessageMetrics } from './chat-message-metrics';
 import type { ToolResult } from '@/shared/chat-tool-results';
 import type { ChatMessage, ChatSession } from './chat-types';
 import type { ThoughtStep } from './chat-stream-manager';
+import { parseChatAttachmentRefs } from '@/shared/chat-attachments';
 
 export const CHAT_SESSIONS_KEY = 'boz_chat_sessions';
 export const CHAT_UPDATED_EVENT = 'boz_chat_updated';
@@ -81,6 +82,12 @@ function sanitizeMessage(raw: unknown): ChatMessage | null {
   }
   if (Array.isArray(candidate.tools)) message.tools = candidate.tools as ToolResult[];
   if (Array.isArray(candidate.suggestions)) message.suggestions = candidate.suggestions as ChatMessage['suggestions'];
+  try {
+    const attachments = parseChatAttachmentRefs(candidate.attachments);
+    if (attachments?.length) message.attachments = attachments;
+  } catch {
+    // Invalid stored refs are dropped; the turn still renders its text.
+  }
   if (typeof candidate.partial === 'string') message.partial = candidate.partial;
   if (isChatGenerationStatus(candidate.status)) message.status = candidate.status;
   return message;

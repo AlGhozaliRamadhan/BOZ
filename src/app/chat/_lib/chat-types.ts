@@ -1,5 +1,6 @@
 import type { AssistantMessageMetrics } from './chat-message-metrics';
 import type { ThoughtStep } from './chat-stream-manager';
+import type { ChatAttachmentRef } from '@/shared/chat-attachments';
 import type { ChatGenerationStatus } from '@/shared/chat-generation-status';
 import type { ToolResult } from '@/shared/chat-tool-results';
 
@@ -13,6 +14,8 @@ export interface TickerSuggestion {
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Files the user attached to this turn (references into the local store). */
+  attachments?: ChatAttachmentRef[];
   createdAt?: number;
   metrics?: AssistantMessageMetrics;
   data?: any;

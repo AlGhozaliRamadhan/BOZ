@@ -10,7 +10,10 @@ const nextConfig = {
   output: 'standalone',
   cacheMaxMemorySize: 0,
   experimental: {
-    proxyClientMaxBodySize: 262144,
+    // Proxy bodies are buffered for double-read. The attachment upload is the
+    // only route allowed above the 256 KB JSON cap, so this mirrors its
+    // 10 MB file cap plus multipart framing (MAX_ATTACHMENT_UPLOAD_BYTES).
+    proxyClientMaxBodySize: 10 * 1024 * 1024 + 64 * 1024,
     preloadEntriesOnStart: false,
   },
   outputFileTracingExcludes: {
