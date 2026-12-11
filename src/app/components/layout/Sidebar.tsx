@@ -392,7 +392,7 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
                     <span>Check for updates</span>
                   </div>
                   <div className="profile-popover-item-right">
-                    v{process.env.NEXT_PUBLIC_BOZ_VERSION ?? '2.9.1'}
+                    v{process.env.NEXT_PUBLIC_BOZ_VERSION ?? '2.9.2'}
                   </div>
                 </button>
               )}
@@ -461,7 +461,7 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
               onClick={() => setIsAboutOpen(true)}
               title="About BOZ"
             >
-              v{process.env.NEXT_PUBLIC_BOZ_VERSION ?? '2.9.1'}
+              v{process.env.NEXT_PUBLIC_BOZ_VERSION ?? '2.9.2'}
             </button>
           </div>
         )}
