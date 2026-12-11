@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   IDLE_UPDATE_STATUS,
+  describeInvokeError,
   normalizeUpdateStatus,
 } from '../src/app/components/ui/use-host-update';
 
@@ -129,5 +130,30 @@ describe('normalizeUpdateStatus', () => {
   it('keeps a snoozed version so the UI can explain why it is staying quiet', () => {
     expect(normalizeUpdateStatus({ phase: 'idle', snoozedVersion: '2.9.0' }).snoozedVersion)
       .toBe('2.9.0');
+  });
+});
+
+describe('describeInvokeError', () => {
+  it('surfaces a Rust command error, which Tauri rejects as a string', () => {
+    // `Result<_, String>` rejections are plain strings. The old
+    // `instanceof Error` check discarded them and showed the generic copy.
+    expect(describeInvokeError('An update is already in progress.', 'fallback'))
+      .toBe('An update is already in progress.');
+  });
+
+  it('surfaces an Error message', () => {
+    expect(describeInvokeError(new Error('Signature verification failed'), 'fallback'))
+      .toBe('Signature verification failed');
+  });
+
+  it('surfaces a message-bearing rejection object', () => {
+    expect(describeInvokeError({ message: 'Command snooze_update not found' }, 'fallback'))
+      .toBe('Command snooze_update not found');
+  });
+
+  it('falls back when the rejection carries no usable message', () => {
+    for (const error of [null, undefined, 42, '', '   ', new Error(''), {}, { message: 7 }]) {
+      expect(describeInvokeError(error, 'fallback'), String(error)).toBe('fallback');
+    }
   });
 });
