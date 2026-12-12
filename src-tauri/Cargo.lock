@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "boz-desktop"
-version = "2.9.2"
+version = "2.9.2-1"
 dependencies = [
  "serde_json",
  "tauri",
