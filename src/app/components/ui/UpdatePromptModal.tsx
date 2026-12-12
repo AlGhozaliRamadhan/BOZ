@@ -65,6 +65,10 @@ export default function UpdatePromptModal({ status, install, snooze, isDesktop, 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The host reports the binary that is actually running; the constant above
+  // is only the web build's fallback. Prefer the host so a replaced installer
+  // shows the real "from" version instead of the version baked into the page.
+  const currentVersion = status.currentVersion ?? CURRENT_VERSION;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -176,14 +180,14 @@ export default function UpdatePromptModal({ status, install, snooze, isDesktop, 
           <h2 id={titleId} className={styles.title}>{phaseTitle(status)}</h2>
 
           {showsVersion ? (
-            <div className={styles.versions} aria-label={`Version ${CURRENT_VERSION} to ${status.version}`}>
-              <span className={styles.versionChip}>v{CURRENT_VERSION}</span>
+            <div className={styles.versions} aria-label={`Version ${currentVersion} to ${status.version}`}>
+              <span className={styles.versionChip}>v{currentVersion}</span>
               <span className={styles.versionArrow} aria-hidden="true">&rarr;</span>
               <span className={`${styles.versionChip} ${styles.versionNext}`}>v{status.version}</span>
             </div>
           ) : (
-            <div className={styles.versions} aria-label={`Version ${CURRENT_VERSION}`}>
-              <span className={styles.versionChip}>v{CURRENT_VERSION}</span>
+            <div className={styles.versions} aria-label={`Version ${currentVersion}`}>
+              <span className={styles.versionChip}>v{currentVersion}</span>
             </div>
           )}
 

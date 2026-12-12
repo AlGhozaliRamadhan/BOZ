@@ -685,10 +685,16 @@ impl Default for UpdateStatus {
 impl UpdateStatus {
     /// Payload shape for the webview. Built by hand rather than deriving
     /// `Serialize` so the host does not need a serde derive dependency.
-    fn to_json(&self) -> serde_json::Value {
+    ///
+    /// The running binary reports its own version here: the webview has a
+    /// build-time constant, and after an installer replaces the app the two can
+    /// disagree until the page reloads. The prompt uses this field so it can
+    /// never claim to be older than the executable that is actually running.
+    fn to_json(&self, current_version: &str) -> serde_json::Value {
         serde_json::json!({
             "phase": self.phase,
             "version": self.version,
+            "currentVersion": current_version,
             "percent": self.percent,
             "message": self.message,
             "snoozedVersion": self.snoozed_version,
@@ -708,7 +714,8 @@ fn update_status_slot(state: &DesktopRuntime) -> std::sync::MutexGuard<'_, Updat
 
 /// Publishes the current update status to any mounted webview and the log.
 fn publish_update_status<R: Runtime>(app: &AppHandle<R>) {
-    let status = update_status_slot(&app.state::<DesktopRuntime>()).to_json();
+    let current_version = app.package_info().version.to_string();
+    let status = update_status_slot(&app.state::<DesktopRuntime>()).to_json(&current_version);
     desktop_log(
         app,
         &format!(
@@ -745,26 +752,24 @@ fn read_snoozed_version<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
         .filter(|version| !version.is_empty())
 }
 
-fn write_snoozed_version<R: Runtime>(app: &AppHandle<R>, version: &str) {
-    let Some(path) = snooze_file(app) else {
-        return;
-    };
-    if let Some(parent) = path.parent()
-        && std::fs::create_dir_all(parent).is_err()
-    {
-        return;
+fn write_snoozed_version<R: Runtime>(app: &AppHandle<R>, version: &str) -> Result<(), String> {
+    let path = snooze_file(app)
+        .ok_or_else(|| "Could not resolve the BOZ config directory.".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create the BOZ config directory: {error}"))?;
     }
     let payload = serde_json::json!({ "version": version });
-    if let Ok(body) = serde_json::to_string(&payload) {
-        let _ = std::fs::write(path, body);
-    }
+    let body = serde_json::to_string(&payload)
+        .map_err(|error| format!("Could not encode the update choice: {error}"))?;
+    std::fs::write(path, body).map_err(|error| format!("Could not save the update choice: {error}"))
 }
 
 /// Records "remind me later" for this version. The next session re-offers any
 /// newer version but stays quiet about this one.
 #[tauri::command]
 fn snooze_update<R: Runtime>(app: AppHandle<R>, version: String) -> Result<(), String> {
-    write_snoozed_version(&app, &version);
+    write_snoozed_version(&app, &version)?;
     let mut status = update_status_slot(&app.state::<DesktopRuntime>()).clone();
     status.snoozed_version = Some(version);
     status.phase = "idle";
@@ -781,7 +786,8 @@ fn snooze_update<R: Runtime>(app: AppHandle<R>, version: String) -> Result<(), S
 /// Current update state, so a UI that mounts after the check still sees it.
 #[tauri::command]
 fn update_status<R: Runtime>(app: AppHandle<R>) -> serde_json::Value {
-    update_status_slot(&app.state::<DesktopRuntime>()).to_json()
+    let current_version = app.package_info().version.to_string();
+    update_status_slot(&app.state::<DesktopRuntime>()).to_json(&current_version)
 }
 
 /// Installs the update the host already reported as available.
@@ -1507,9 +1513,10 @@ mod tests {
             snoozed_version: Some("2.8.1".to_string()),
             open_requested: true,
         };
-        let json = status.to_json();
+        let json = status.to_json("2.9.2");
         assert_eq!(json["phase"], "downloading");
         assert_eq!(json["version"], "2.9.0");
+        assert_eq!(json["currentVersion"], "2.9.2");
         assert_eq!(json["percent"], 42);
         assert_eq!(json["snoozedVersion"], "2.8.1");
         assert_eq!(json["openRequested"], true);
@@ -1519,8 +1526,9 @@ mod tests {
 
     #[test]
     fn default_update_status_is_idle_and_unseen() {
-        let json = UpdateStatus::default().to_json();
+        let json = UpdateStatus::default().to_json("2.9.2");
         assert_eq!(json["phase"], "idle");
+        assert_eq!(json["currentVersion"], "2.9.2");
         assert!(json["version"].is_null());
         assert!(json["percent"].is_null());
         assert!(json["snoozedVersion"].is_null());

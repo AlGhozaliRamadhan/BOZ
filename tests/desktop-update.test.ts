@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   IDLE_UPDATE_STATUS,
+  describeInvokeError,
   normalizeUpdateStatus,
 } from '../src/app/components/ui/use-host-update';
 
@@ -46,6 +47,7 @@ describe('normalizeUpdateStatus', () => {
       normalizeUpdateStatus({
         phase: 'downloading',
         version: '2.9.0',
+        currentVersion: '2.9.0',
         percent: 42,
         message: null,
         snoozedVersion: null,
@@ -54,6 +56,7 @@ describe('normalizeUpdateStatus', () => {
     ).toEqual({
       phase: 'downloading',
       version: '2.9.0',
+      currentVersion: '2.9.0',
       percent: 42,
       message: null,
       snoozedVersion: null,
@@ -129,5 +132,66 @@ describe('normalizeUpdateStatus', () => {
   it('keeps a snoozed version so the UI can explain why it is staying quiet', () => {
     expect(normalizeUpdateStatus({ phase: 'idle', snoozedVersion: '2.9.0' }).snoozedVersion)
       .toBe('2.9.0');
+  });
+});
+
+describe('stale update offers', () => {
+  const offer = {
+    phase: 'available',
+    version: '2.9.2',
+    currentVersion: '2.9.2',
+    percent: null,
+    message: null,
+    snoozedVersion: null,
+    openRequested: true,
+  };
+
+  it('drops an offer for the build that is already running', () => {
+    // After an installer replaces the app, a page that has not reloaded can
+    // still hold the old offer. Asking to install the running version is the
+    // stale prompt users reported after updating.
+    const status = normalizeUpdateStatus(offer);
+    expect(status.phase).toBe('idle');
+    expect(status.version).toBeNull();
+    expect(status.currentVersion).toBe('2.9.2');
+  });
+
+  it('keeps an offer for a genuinely newer build', () => {
+    expect(normalizeUpdateStatus({ ...offer, version: '2.9.3' }).phase).toBe('available');
+  });
+
+  it('keeps the offer when the host does not report its version', () => {
+    // Older hosts do not send currentVersion; the UI must not guess.
+    expect(normalizeUpdateStatus({ ...offer, currentVersion: undefined }).phase)
+      .toBe('available');
+  });
+
+  it('compares versions across a leading v and surrounding space', () => {
+    expect(normalizeUpdateStatus({ ...offer, currentVersion: ' v2.9.2 ' }).phase).toBe('idle');
+  });
+});
+
+describe('describeInvokeError', () => {
+  it('surfaces a Rust command error, which Tauri rejects as a string', () => {
+    // `Result<_, String>` rejections are plain strings. The old
+    // `instanceof Error` check discarded them and showed the generic copy.
+    expect(describeInvokeError('An update is already in progress.', 'fallback'))
+      .toBe('An update is already in progress.');
+  });
+
+  it('surfaces an Error message', () => {
+    expect(describeInvokeError(new Error('Signature verification failed'), 'fallback'))
+      .toBe('Signature verification failed');
+  });
+
+  it('surfaces a message-bearing rejection object', () => {
+    expect(describeInvokeError({ message: 'Command snooze_update not found' }, 'fallback'))
+      .toBe('Command snooze_update not found');
+  });
+
+  it('falls back when the rejection carries no usable message', () => {
+    for (const error of [null, undefined, 42, '', '   ', new Error(''), {}, { message: 7 }]) {
+      expect(describeInvokeError(error, 'fallback'), String(error)).toBe('fallback');
+    }
   });
 });

@@ -391,9 +391,9 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
                     <i className="fa-solid fa-arrow-rotate-right"></i>
                     <span>Check for updates</span>
                   </div>
-                  <div className="profile-popover-item-right">
-                    v{process.env.NEXT_PUBLIC_BOZ_VERSION ?? '2.9.2'}
-                  </div>
+                  {status.phase === 'available' && status.version && (
+                    <div className="profile-popover-item-right">v{status.version}</div>
+                  )}
                 </button>
               )}
               {/* Last row, and only while a build is actually waiting: an
