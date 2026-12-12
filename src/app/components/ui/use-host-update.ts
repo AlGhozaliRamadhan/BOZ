@@ -20,6 +20,12 @@ export type HostUpdatePhase =
 export interface HostUpdateStatus {
   phase: HostUpdatePhase;
   version: string | null;
+  /**
+   * Version the running desktop binary reports. The webview also has a
+   * build-time constant, and the two disagree when an installer replaces the
+   * app under a page that has not reloaded yet, so the prompt prefers this.
+   */
+  currentVersion: string | null;
   percent: number | null;
   message: string | null;
   snoozedVersion: string | null;
@@ -37,11 +43,17 @@ const UPDATE_EVENT = 'boz://update-status';
 export const IDLE_UPDATE_STATUS: HostUpdateStatus = {
   phase: 'idle',
   version: null,
+  currentVersion: null,
   percent: null,
   message: null,
   snoozedVersion: null,
   openRequested: false,
 };
+
+function sameVersion(left: string, right: string): boolean {
+  const normalize = (value: string) => value.trim().replace(/^v/i, '');
+  return normalize(left) === normalize(right);
+}
 
 /** Drops anything the host has not reported so a stale payload can't render. */
 export function normalizeUpdateStatus(raw: unknown): HostUpdateStatus {
@@ -54,9 +66,13 @@ export function normalizeUpdateStatus(raw: unknown): HostUpdateStatus {
   const percent = typeof candidate.percent === 'number' && Number.isFinite(candidate.percent)
     ? Math.max(0, Math.min(100, Math.round(candidate.percent)))
     : null;
-  return {
+  const status: HostUpdateStatus = {
     phase,
     version: typeof candidate.version === 'string' && candidate.version ? candidate.version : null,
+    currentVersion:
+      typeof candidate.currentVersion === 'string' && candidate.currentVersion
+        ? candidate.currentVersion
+        : null,
     percent,
     message: typeof candidate.message === 'string' && candidate.message ? candidate.message : null,
     snoozedVersion:
@@ -66,6 +82,21 @@ export function normalizeUpdateStatus(raw: unknown): HostUpdateStatus {
     // The host hand-builds this JSON: only a literal true counts as a request.
     openRequested: candidate.openRequested === true,
   };
+
+  // An offer for the build that is already running is stale. It can only come
+  // from a status that outlived a successful install or from a web bundle that
+  // reloaded under the new binary, and rendering it asks the user to install
+  // what they are running. Downgrade it to idle and keep the version it knows.
+  if (
+    status.phase === 'available' &&
+    status.version &&
+    status.currentVersion &&
+    sameVersion(status.version, status.currentVersion)
+  ) {
+    return { ...IDLE_UPDATE_STATUS, currentVersion: status.currentVersion };
+  }
+
+  return status;
 }
 
 /**
