@@ -45,6 +45,7 @@ describe('shell layout preferences', () => {
       chatText: 'large',
       font: 'mono',
       motion: 'reduced',
+      surface: 'flat',
     };
 
     writeShellPreferences(storage, preferences);
@@ -58,6 +59,7 @@ describe('shell layout preferences', () => {
       boz_shell_chat_text: 'huge',
       boz_shell_font: 'comic',
       boz_shell_motion: 'cinematic',
+      boz_shell_surface: 'neon',
     });
 
     const preferences = readShellPreferences(storage);
@@ -66,6 +68,7 @@ describe('shell layout preferences', () => {
     expect(preferences.chatText).toBe('medium');
     expect(preferences.font).toBe('serif');
     expect(preferences.motion).toBe('system');
+    expect(preferences.surface).toBe('gradient');
   });
 
   it('applies zooms, the font voice, and forces the motion attribute when reduced', () => {
@@ -76,28 +79,30 @@ describe('shell layout preferences', () => {
         style: { setProperty: (name, value) => { applied[name] = value; } },
         dataset,
       },
-      { density: 'compact', chatText: 'large', font: 'sans', motion: 'reduced' },
+      { density: 'compact', chatText: 'large', font: 'sans', motion: 'reduced', surface: 'flat' },
     );
 
     expect(applied['--ui-density-zoom']).toBe('0.94');
     expect(applied['--chat-text-zoom']).toBe('1.08');
     expect(applied['--font-ui']).toBe('var(--font-ui-sans)');
     expect(dataset.motion).toBe('reduced');
+    expect(dataset.surface).toBe('flat');
   });
 
   it('clears the motion attribute in system mode so the OS setting decides', () => {
     const applied: Record<string, string> = {};
-    const dataset: Record<string, string | undefined> = { motion: 'reduced' };
+    const dataset: Record<string, string | undefined> = { motion: 'reduced', surface: 'flat' };
     applyShellAppearance(
       {
         style: { setProperty: (name, value) => { applied[name] = value; } },
         dataset,
       },
-      { density: 'comfortable', chatText: 'medium', font: 'mono', motion: 'system' },
+      { density: 'comfortable', chatText: 'medium', font: 'mono', motion: 'system', surface: 'gradient' },
     );
 
     expect(applied['--font-ui']).toBe('var(--font-ui-mono)');
     expect(dataset.motion).toBeUndefined();
+    expect(dataset.surface).toBeUndefined();
   });
 
   it('routes the global navigation commands to existing BOZ pages', () => {

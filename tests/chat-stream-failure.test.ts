@@ -4,6 +4,7 @@ import {
   chatStreamFailureFromLlmFailure,
   classifyChatStreamFailure,
   describeChatStreamFailure,
+  redactFailureDetail,
   type ChatStreamFailureCode,
 } from '../src/shared/chat-stream-failure';
 import { normalizeLlmFailure } from '../src/shared/llm-retry';
@@ -22,15 +23,18 @@ describe('chat stream failures', () => {
     expect(response).toContain('completed research timeline is retained below');
   });
 
-  it('gives a settings action for authentication failures without echoing the raw provider error', () => {
+  it('shows the provider reason for an authentication failure while scrubbing the key', () => {
     const rawError = '401 Incorrect API key: sk-secret-value';
     const response = buildPausedChatResponse({
       failure: { status: 401, message: rawError },
     });
 
-    expect(describeChatStreamFailure({ status: 401, message: rawError })).toContain('Check Settings');
-    expect(response).not.toContain(rawError);
+    // The reader sees what failed, not a sentence that only says "credentials".
+    expect(response).toContain('Incorrect API key');
+    expect(response).toContain('Check Settings');
+    // The credential itself never reaches the bubble.
     expect(response).not.toContain('sk-secret-value');
+    expect(response).not.toContain(rawError);
   });
 
   it('identifies interrupted connections and preserves a clear retry path', () => {
@@ -74,13 +78,13 @@ describe('chat stream failures', () => {
     expect(chatStreamFailureFromLlmFailure({ code: 'UNKNOWN', message: '' }).code).toBe('unknown');
   });
 
-  it('never carries a provider message into the reader-facing failure', () => {
-    // The same trust boundary as assistant text: a provider error can hold an
-    // API key or an internal URL.
+  it('carries the provider detail into the failure, scrubbed of secrets', () => {
     const failure = chatStreamFailureFromLlmFailure(
       normalizeLlmFailure({ status: 401, message: '401 Incorrect API key: sk-secret-value' }),
     );
+    expect(failure.message).toContain('Incorrect API key');
     expect(JSON.stringify(failure)).not.toContain('sk-secret-value');
+    expect(JSON.stringify(failure)).toContain('sk-***');
     expect(describeChatStreamFailure(failure)).toContain('Check Settings');
   });
 
@@ -110,5 +114,91 @@ describe('truncated streams', () => {
     expect(
       classifyChatStreamFailure({ message: 'Connection closed before the final response completed' }),
     ).toBe('connection_interrupted');
+  });
+});
+
+describe('provider detail redaction', () => {
+  it('scrubs prefixed provider keys but keeps the sentence readable', () => {
+    expect(redactFailureDetail('Incorrect API key provided: sk-proj-AbC123xyz789'))
+      .toBe('Incorrect API key provided: sk-***');
+    expect(redactFailureDetail('nvapi-abc123456 failed')).toBe('nvapi-*** failed');
+    expect(redactFailureDetail('token ghp_abcdef123456 rejected')).toBe('token ghp-*** rejected');
+  });
+
+  it('scrubs bearer credentials and key=value pairs', () => {
+    const header = redactFailureDetail('Authorization: Bearer sk-live-abcdef1234567890');
+    expect(header).not.toContain('abcdef1234567890');
+    expect(header).toContain('Bearer ***');
+
+    const query = redactFailureDetail('request failed (api_key=abc123456789&model=gpt-4)');
+    expect(query).toContain('api_key=***');
+    expect(query).toContain('model=gpt-4');
+    expect(query).not.toContain('abc123456789');
+  });
+
+  it('scrubs Google keys', () => {
+    const text = redactFailureDetail('key AIzaSyD-1234567890abcdefg is invalid');
+    expect(text).toBe('key AIza*** is invalid');
+  });
+
+  it('drops stack frames and collapses a multi-line body to one sentence', () => {
+    const text = redactFailureDetail(
+      'Error: connect ECONNREFUSED 127.0.0.1:11434\n    at TCPConnectWrap.afterConnect (node:net:1234:5)\n    at processTicksAndRejections',
+    );
+    expect(text).toBe('Error: connect ECONNREFUSED 127.0.0.1:11434');
+  });
+
+  it('leaves ordinary provider sentences untouched', () => {
+    expect(redactFailureDetail('You exceeded your current quota.'))
+      .toBe('You exceeded your current quota.');
+    expect(redactFailureDetail(undefined)).toBe('');
+    expect(redactFailureDetail('   ')).toBe('');
+  });
+
+  it('bounds how much of a long body reaches the bubble', () => {
+    const text = redactFailureDetail('x'.repeat(600));
+    expect(text).toHaveLength(401);
+    expect(text.endsWith('…')).toBe(true);
+  });
+});
+
+describe('reader-facing failure copy', () => {
+  it('leads with the real provider sentence and adds the action after it', () => {
+    const text = describeChatStreamFailure({
+      status: 401,
+      message: 'Incorrect API key provided: sk-abc123456789',
+    });
+    expect(text).toBe('HTTP 401: Incorrect API key provided: sk-***. Check Settings → Providers, then retry.');
+  });
+
+  it('does not repeat a status the provider already wrote', () => {
+    expect(describeChatStreamFailure({ status: 429, message: '429 Too many requests' }))
+      .toBe('429 Too many requests. Wait 15–30 seconds, then retry.');
+  });
+
+  it('does not stack a second instruction on text that already gives one', () => {
+    expect(describeChatStreamFailure({ message: 'Rate limit reached, please retry in 20s.' }))
+      .toBe('Rate limit reached, please retry in 20s.');
+  });
+
+  it('keeps the coded fallback when the provider gave no text', () => {
+    expect(describeChatStreamFailure({ code: 'timeout' }))
+      .toBe('The model or a data source timed out before final synthesis. Wait a moment, then retry.');
+  });
+
+  it('drops the generic "did not finish" block and the empty-research filler', () => {
+    const response = buildPausedChatResponse({ failure: { status: 401, message: 'Invalid token' } });
+    expect(response).toContain('**Response paused.**');
+    expect(response).toContain('Invalid token');
+    expect(response).not.toContain('BOZ did not finish a final answer');
+    expect(response).not.toContain('No completed analysis steps were removed');
+  });
+
+  it('still reports retained research when any was completed', () => {
+    const response = buildPausedChatResponse({
+      completedResearch: true,
+      failure: { message: 'Provider closed the stream' },
+    });
+    expect(response).toContain('The completed research timeline is retained below.');
   });
 });

@@ -173,3 +173,23 @@ html[data-theme='light'] {
   --duration-base: 250ms;
   --duration-slow: 400ms;
 }
+
+/* === FLAT SURFACE ========================================================== */
+/* Settings → Appearance → Surface. 'Gradient' (default) keeps the card wash
+   above; 'flat' swaps the two surface anchors for one matte fill, and every
+   panel inherits it because --surface-glass*, --bg-secondary all resolve
+   through those anchors. Borders, radius, and text tones stay identical, so
+   flat changes material only. A solid colour is valid wherever the gradient
+   was consumed — every surface in the app is painted through the `background:`
+   shorthand, never background-image or background-color. */
+html[data-surface='flat'] {
+  --surface-gradient:       #1b1b20;
+  --surface-gradient-hover: #232329;
+}
+
+/* Light + flat needs its own pair and beats both single-attribute blocks
+   above (higher specificity), so a light user never inherits the dark fill. */
+html[data-theme='light'][data-surface='flat'] {
+  --surface-gradient:       #fbfbfd;
+  --surface-gradient-hover: #f1f1f7;
+}
