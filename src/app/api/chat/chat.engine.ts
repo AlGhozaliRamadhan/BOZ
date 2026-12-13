@@ -95,6 +95,7 @@ import {
   type LlmRetryController,
   type LlmRetryNotice,
 } from '@/shared/llm-retry';
+import { redactFailureDetail } from '@/shared/chat-stream-failure';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -2428,10 +2429,11 @@ export class WebChatEngine {
    *
    * An error event with no code can only be classified by guessing from its
    * message at the client, which is how a provider's "invalid model format"
-   * became a generic "the model could not finish the final response". The raw
-   * text still never renders — `describeChatStreamFailure` supplies the
-   * reader-facing sentence — but the code and status let the client pick the
-   * right one, and the raw text is logged here so a failure leaves a trail.
+   * became a generic "the model could not finish the final response". The code
+   * and status let the client pick the right hint, and the provider's own
+   * sentence travels with the event — scrubbed here so no credential leaves
+   * the server — so the reader sees what actually failed instead of a generic
+   * sentence. The raw text is also logged so a failure leaves a trail.
    */
   private terminalFailure(
     err: unknown,
@@ -2442,12 +2444,15 @@ export class WebChatEngine {
       const status = failure.status === undefined ? '' : ` ${failure.status}`;
       log.error('chat', `${failure.code}${status}: ${failure.message}`);
     }
+    // `normalizeLlmFailure` already read a bare object's `message` (tests and
+    // adapters throw those); re-reading `err.message` here would drop it.
+    const detail = redactFailureDetail(failure.message);
     return {
       type: 'error',
       data: {
         code: failure.code,
         ...(failure.status === undefined ? {} : { status: failure.status }),
-        message: err instanceof Error ? err.message : fallbackMessage,
+        message: detail || fallbackMessage,
       },
     };
   }

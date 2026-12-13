@@ -118,7 +118,7 @@ export const SHELL_COMMANDS: ShellCommand[] = [
     hint: 'Settings',
     icon: 'fa-solid fa-circle-half-stroke',
     kind: 'action',
-    keywords: ['theme', 'dark', 'light', 'appearance', 'look', 'density', 'text size'],
+    keywords: ['theme', 'dark', 'light', 'appearance', 'look', 'density', 'text size', 'surface', 'gradient', 'flat', 'matte'],
     action: 'open-settings',
     settingsTab: 'appearance',
   },

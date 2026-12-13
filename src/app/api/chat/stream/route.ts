@@ -10,7 +10,6 @@ import { chatWorkloadGate } from '@/services/security/workload-gate';
 import {
   chatStreamFailureFromLlmFailure,
   classifyChatStreamFailure,
-  describeChatStreamFailure,
   type ChatStreamFailure,
 } from '@/shared/chat-stream-failure';
 import { normalizeLlmFailure } from '@/shared/llm-retry';
@@ -177,11 +176,15 @@ export async function POST(request: NextRequest) {
         } else {
           // One normalizer at the boundary: the engine and the adapter have
           // already classified this, so the user-facing classification must
-          // not re-guess from an HTTP status and a message string.
+          // not re-guess from an HTTP status and a message string. The payload
+          // carries the provider's scrubbed sentence plus the status; the
+          // client composes the reader-facing text once, in
+          // `describeChatStreamFailure`, so the bubble and the toast agree.
           const failure: ChatStreamFailure = chatStreamFailureFromLlmFailure(normalizeLlmFailure(err));
           const sseError = `event: error\ndata: ${JSON.stringify({
             code: classifyChatStreamFailure(failure),
-            message: describeChatStreamFailure(failure),
+            ...(failure.status === undefined ? {} : { status: failure.status }),
+            message: failure.message ?? '',
           })}\n\n`;
           try {
             controller.enqueue(encoder.encode(sseError));

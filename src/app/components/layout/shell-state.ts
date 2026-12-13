@@ -6,6 +6,7 @@ export const SHELL_STORAGE_KEYS = {
   chatText: 'boz_shell_chat_text',
   font: 'boz_shell_font',
   motion: 'boz_shell_motion',
+  surface: 'boz_shell_surface',
 } as const;
 
 /** Spacing scale of the shell: comfortable is default, compact scales UI down. */
@@ -19,6 +20,8 @@ export type BozFont = 'serif' | 'sans' | 'mono';
  * 'reduced' forces animations and transitions down regardless of the OS.
  */
 export type MotionPreference = 'system' | 'reduced';
+/** Panel material: the card wash (default) or a matte solid fill. */
+export type SurfaceStyle = 'gradient' | 'flat';
 
 export interface ShellPreferences {
   sidebarCollapsed: boolean;
@@ -27,6 +30,7 @@ export interface ShellPreferences {
   chatText: ChatTextSize;
   font: BozFont;
   motion: MotionPreference;
+  surface: SurfaceStyle;
 }
 
 export const DEFAULT_SHELL_PREFERENCES: ShellPreferences = {
@@ -36,6 +40,7 @@ export const DEFAULT_SHELL_PREFERENCES: ShellPreferences = {
   chatText: 'medium',
   font: 'serif',
   motion: 'system',
+  surface: 'gradient',
 };
 
 /** Zoom factors per preset; density shrinks the shell, chat text the surface. */
@@ -105,6 +110,11 @@ export function readShellPreferences(storage: ShellStorage): ShellPreferences {
       ['system', 'reduced'] as const,
       DEFAULT_SHELL_PREFERENCES.motion,
     ),
+    surface: parseStoredChoice(
+      storage.getItem(SHELL_STORAGE_KEYS.surface),
+      ['gradient', 'flat'] as const,
+      DEFAULT_SHELL_PREFERENCES.surface,
+    ),
   };
 }
 
@@ -116,6 +126,7 @@ export function writeShellPreferences(storage: ShellStorage, preferences: ShellP
   storage.setItem(SHELL_STORAGE_KEYS.chatText, preferences.chatText);
   storage.setItem(SHELL_STORAGE_KEYS.font, preferences.font);
   storage.setItem(SHELL_STORAGE_KEYS.motion, preferences.motion);
+  storage.setItem(SHELL_STORAGE_KEYS.surface, preferences.surface);
 }
 
 /**
@@ -128,7 +139,7 @@ export function applyShellAppearance(
     style: { setProperty(name: string, value: string): void };
     dataset?: Record<string, string | undefined>;
   },
-  preferences: Pick<ShellPreferences, 'density' | 'chatText' | 'font' | 'motion'>,
+  preferences: Pick<ShellPreferences, 'density' | 'chatText' | 'font' | 'motion' | 'surface'>,
 ): void {
   target.style.setProperty('--ui-density-zoom', DENSITY_ZOOM[preferences.density]);
   target.style.setProperty('--chat-text-zoom', CHAT_TEXT_ZOOM[preferences.chatText]);
@@ -139,5 +150,10 @@ export function applyShellAppearance(
   if (target.dataset) {
     if (preferences.motion === 'reduced') target.dataset.motion = 'reduced';
     else delete target.dataset.motion;
+    // Flat panels are the same attribute pattern: tokens.css swaps the surface
+    // anchors to one solid fill. Gradient is the default, so it leaves no
+    // attribute behind and the server-rendered <html> stays valid.
+    if (preferences.surface === 'flat') target.dataset.surface = 'flat';
+    else delete target.dataset.surface;
   }
 }

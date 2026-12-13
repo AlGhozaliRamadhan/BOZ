@@ -42,10 +42,49 @@ const PROVIDER_ORDER = [
 // array on every render and restarted the picker's memo/effect cycle each time.
 const EMPTY_MODELS: ModelOption[] = [];
 
+// The picker unmounts with the chat route. Without this cache every reopen
+// started from `settings = null` and rendered "Select model" until a fresh
+// /api/settings round-trip landed, so the model the user had just chosen looked
+// gone. A successful load writes here and the next mount starts from it.
+let cachedSettings: SettingsSnapshot | null = null;
+
+// The module cache dies with the page, and the desktop shell reloads on every
+// launch — so mirror just the selection to storage and let the trigger paint it
+// before /api/settings answers. Setup state is deliberately not stored: a
+// cancelled key must still read as unconfigured on the next boot.
+const SELECTION_STORAGE_KEY = 'boz_chat_model_selection';
+
+function readStoredSelection(): { provider: string; model: string } | null {
+  try {
+    const raw = window.localStorage.getItem(SELECTION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { provider?: unknown; model?: unknown };
+    if (typeof parsed.provider !== 'string' || typeof parsed.model !== 'string') return null;
+    if (!parsed.model.trim()) return null;
+    return { provider: parsed.provider, model: parsed.model };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSelection(provider: string, model: string): void {
+  try {
+    if (model.trim()) {
+      window.localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ provider, model }));
+    } else {
+      window.localStorage.removeItem(SELECTION_STORAGE_KEY);
+    }
+  } catch {
+    // Storage can be unavailable (private mode); the in-memory cache still works.
+  }
+}
+
+const MAX_LOAD_RETRIES = 4;
+
 export default function ChatModelPicker() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [settings, setSettings] = useState<SettingsSnapshot | null>(null);
+  const [settings, setSettings] = useState<SettingsSnapshot | null>(cachedSettings);
   const [customDraft, setCustomDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [switchingProvider, setSwitchingProvider] = useState(false);
@@ -58,33 +97,82 @@ export default function ChatModelPicker() {
   const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryCountRef = useRef(0);
+
+  // One writer for both the live state and the module cache, so a remount
+  // always paints the snapshot it just had instead of an empty trigger.
+  const commitSettings = useCallback((data: Partial<SettingsSnapshot>): void => {
+    const next: SettingsSnapshot = {
+      provider: typeof data.provider === 'string' ? data.provider : 'custom',
+      model: typeof data.model === 'string' ? data.model : '',
+      availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
+      allModels: Array.isArray(data.allModels) ? data.allModels : [],
+      setup: data.setup,
+    };
+    cachedSettings = next;
+    writeStoredSelection(next.provider, next.model);
+    setSettings(next);
+  }, []);
 
   const loadSettings = useCallback(async () => {
+    if (retryRef.current) {
+      clearTimeout(retryRef.current);
+      retryRef.current = null;
+    }
     try {
       const res = await fetch('/api/settings');
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`Settings request failed (${res.status})`);
       const data = await res.json();
-      setSettings({
-        provider: data.provider,
-        model: data.model,
-        availableModels: data.availableModels || [],
-        allModels: data.allModels || [],
-        setup: data.setup,
-      });
+      commitSettings(data);
+      retryCountRef.current = 0;
       // A listing cached for another provider (or before settings changed)
       // must not leak into the freshly selected one's menu.
       setLiveListing(null);
       setLiveFor('');
     } catch {
-      // picker stays on last known state
+      // A sidecar that is still starting answers nothing at all. Without a
+      // retry one early failure left the trigger on "Select model" for the
+      // rest of the session even though a model was configured.
+      if (retryCountRef.current >= MAX_LOAD_RETRIES) return;
+      retryCountRef.current += 1;
+      retryRef.current = setTimeout(() => {
+        retryRef.current = null;
+        void loadSettings();
+      }, 400 * 2 ** retryCountRef.current);
     }
-  }, []);
+  }, [commitSettings]);
+
+  // Cold boot: paint the previous launch's selection while /api/settings is in
+  // flight. Runs after mount, not during render, so server HTML and hydration
+  // stay in agreement.
+  useEffect(() => {
+    if (settings) return;
+    const stored = readStoredSelection();
+    if (!stored) return;
+    setSettings({
+      provider: stored.provider,
+      model: stored.model,
+      availableModels: EMPTY_MODELS,
+      allModels: EMPTY_MODELS,
+    });
+  }, [settings]);
 
   useEffect(() => {
-    loadSettings();
-    const sync = () => { loadSettings(); };
+    void loadSettings();
+    const sync = () => { void loadSettings(); };
+    const onVisible = () => {
+      // Coming back to the app must reconcile with settings changed elsewhere
+      // (another chat, the settings modal, a restart).
+      if (document.visibilityState === 'visible') void loadSettings();
+    };
     window.addEventListener('boz_settings_updated', sync);
-    return () => window.removeEventListener('boz_settings_updated', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('boz_settings_updated', sync);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (retryRef.current) clearTimeout(retryRef.current);
+    };
   }, [loadSettings]);
 
   // Pull the provider's full catalog when the menu opens. The curated list is
@@ -152,7 +240,13 @@ export default function ChatModelPicker() {
   useEffect(() => {
     if (!open) return;
     const active = settings?.model || '';
-    const folder = grouped.groups.find((g) => g.models.some((m) => m.id === active));
+    // Prefer the folder that literally holds the active id; when the live
+    // listing renamed it (a router can publish `oc/x` one day and `x` the
+    // next), fall back to the prefix so the folder still opens on the model
+    // the user picked instead of staying folded.
+    const prefix = active.includes('/') ? active.split('/')[0].toLowerCase() : '';
+    const folder = grouped.groups.find((g) => g.models.some((m) => m.id === active))
+      ?? grouped.groups.find((g) => g.prefix.toLowerCase() === prefix);
     const next = folder ? [folder.prefix] : [];
     // Same folder already expanded → keep the previous identity so React can
     // bail out instead of re-rendering for an equal value.
@@ -167,6 +261,10 @@ export default function ChatModelPicker() {
   const model = settings?.model || '';
   const setup = settings?.setup || null;
   const notSetUp = setup ? !setup.configured : false;
+  // `settings === null` means no successful load yet — neither live nor cached.
+  // Rendering "Select model" then was the lie that made a configured model look
+  // deleted; a neutral placeholder is the truth.
+  const pendingSettings = settings === null;
   const shortModel = model.split('/').pop() || model || 'Select model';
   const searching = searchQuery.trim().length > 0;
 
@@ -189,13 +287,7 @@ export default function ChatModelPicker() {
       });
       if (!res.ok) throw new Error('Failed to save model');
       const data = await res.json();
-      setSettings({
-        provider: data.provider,
-        model: data.model,
-        availableModels: data.availableModels || [],
-        allModels: data.allModels || [],
-        setup: data.setup,
-      });
+      commitSettings(data);
       window.dispatchEvent(new Event('boz_settings_updated'));
       setOpen(false);
       setSwitchingProvider(false);
@@ -218,13 +310,7 @@ export default function ChatModelPicker() {
       });
       if (!res.ok) throw new Error('Failed to switch provider');
       const data = await res.json();
-      setSettings({
-        provider: data.provider,
-        model: data.model,
-        availableModels: data.availableModels || [],
-        allModels: data.allModels || [],
-        setup: data.setup,
-      });
+      commitSettings(data);
       setLiveListing(null);
       setLiveFor('');
       window.dispatchEvent(new Event('boz_settings_updated'));
@@ -270,14 +356,20 @@ export default function ChatModelPicker() {
         className={styles['chat-model-trigger']}
         onClick={() => setOpen((v) => !v)}
         title={
-          notSetUp
-            ? 'No usable model is set up yet — open the picker to fix this'
-            : `${PROVIDER_LABEL[provider] || provider} / ${model || 'no model'}`
+          pendingSettings
+            ? 'Loading the saved model…'
+            : notSetUp
+              ? 'No usable model is set up yet — open the picker to fix this'
+              : `${PROVIDER_LABEL[provider] || provider} / ${model || 'no model'}`
         }
         disabled={saving}
       >
-        <span className={styles['chat-model-provider']}>{PROVIDER_LABEL[provider] || provider}</span>
-        {notSetUp ? (
+        {!pendingSettings && (
+          <span className={styles['chat-model-provider']}>{PROVIDER_LABEL[provider] || provider}</span>
+        )}
+        {pendingSettings ? (
+          <span className={styles['chat-model-id']}>Loading…</span>
+        ) : notSetUp ? (
           <span className={`${styles['chat-model-id']} ${styles['chat-model-id-unset']}`}>
             <i className="fa-solid fa-circle-exclamation"></i>
             Not set up
@@ -466,7 +558,7 @@ export default function ChatModelPicker() {
                 className={styles['chat-model-settings']}
                 onClick={() => {
                   setOpen(false);
-                  window.dispatchEvent(new Event('boz_open_settings'));
+                  window.dispatchEvent(new CustomEvent('boz_open_settings', { detail: { tab: 'providers' } }));
                 }}
               >
                 <i className="fa-solid fa-gear" style={{ fontSize: '11px', marginRight: '6px', opacity: 0.6 }}></i>

@@ -10,6 +10,7 @@ import {
   type ChatTextSize,
   type BozFont,
   type MotionPreference,
+  type SurfaceStyle,
 } from '../layout/shell-state';
 import {
   readTheme,
@@ -69,10 +70,10 @@ const ProviderIcon = ({ id, name }: { id: string; name: string }) => (
   <img
     src={`/providers/${id === 'offline' ? 'ollama' : id}.svg`}
     alt={`${name} logo`}
-    width={26}
-    height={26}
+    width={18}
+    height={18}
     loading="lazy"
-    style={{ width: '26px', height: '26px', objectFit: 'contain', flexShrink: 0, filter: 'brightness(0) invert(1)', opacity: 0.9 }}
+    style={{ width: '18px', height: '18px', objectFit: 'contain', flexShrink: 0, filter: 'brightness(0) invert(1)', opacity: 0.9 }}
     onError={(e) => {
       (e.target as HTMLImageElement).style.display = 'none';
     }}
@@ -454,6 +455,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const autoExpandedProviderRef = useRef(false);
   
   const [config, setConfig] = useState<SettingsConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -469,6 +471,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
   const [chatText, setChatTextState] = useState<ChatTextSize>(DEFAULT_SHELL_PREFERENCES.chatText);
   const [font, setFontState] = useState<BozFont>(DEFAULT_SHELL_PREFERENCES.font);
   const [motion, setMotionState] = useState<MotionPreference>(DEFAULT_SHELL_PREFERENCES.motion);
+  const [surface, setSurfaceState] = useState<SurfaceStyle>(DEFAULT_SHELL_PREFERENCES.surface);
   const [defaultTicker, setDefaultTicker] = useState('');
   const [tickerNote, setTickerNote] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState('http://localhost:20128/v1');
@@ -524,6 +527,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
       setChatTextState(storedShell.chatText);
       setFontState(storedShell.font);
       setMotionState(storedShell.motion);
+      setSurfaceState(storedShell.surface);
       if (typeof data.ticker === 'string') setDefaultTicker(data.ticker);
 
       setCredentialDrafts({
@@ -547,9 +551,29 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
     if (isOpen) {
       fetchSettings();
       setSearchQuery('');
+      // Fresh open starts with everything folded; the effect below opens the
+      // active provider so "Open provider settings" always lands somewhere
+      // useful instead of on whatever was expanded last time.
+      setExpandedProvider(null);
       setActiveTab(initialTab);
     }
   }, [isOpen, fetchSettings, initialTab]);
+
+  // Landing on Providers (e.g. from the chat picker's "Open provider
+  // settings") should show the active provider's card open instead of a wall
+  // of collapsed rows the user has to hunt through. Once per open: collapsing
+  // it by hand must stick.
+  useEffect(() => {
+    if (!isOpen) {
+      autoExpandedProviderRef.current = false;
+      return;
+    }
+    if (activeTab !== 'providers' || autoExpandedProviderRef.current) return;
+    const active = config?.provider;
+    if (!active) return;
+    autoExpandedProviderRef.current = true;
+    setExpandedProvider((current) => current ?? active);
+  }, [isOpen, activeTab, config?.provider]);
 
   useEffect(() => {
     // Remove credentials persisted by releases before the write-only settings API.
@@ -576,7 +600,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
 
   // Persists an Appearance change and hands it to the shell, which owns the
   // DOM-wide zoom variables; dispatch beats prop-drilling through pages.
-  const saveShellVisuals = (patch: { density?: UiDensity; chatText?: ChatTextSize; font?: BozFont; motion?: MotionPreference }) => {
+  const saveShellVisuals = (patch: { density?: UiDensity; chatText?: ChatTextSize; font?: BozFont; motion?: MotionPreference; surface?: SurfaceStyle }) => {
     const next: ShellPreferences = {
       sidebarCollapsed,
       tickerVisible,
@@ -584,6 +608,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
       chatText: patch.chatText ?? chatText,
       font: patch.font ?? font,
       motion: patch.motion ?? motion,
+      surface: patch.surface ?? surface,
     };
     try {
       writeShellPreferences(window.localStorage, next);
@@ -594,6 +619,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
     if (patch.chatText !== undefined) setChatTextState(patch.chatText);
     if (patch.font !== undefined) setFontState(patch.font);
     if (patch.motion !== undefined) setMotionState(patch.motion);
+    if (patch.surface !== undefined) setSurfaceState(patch.surface);
     window.dispatchEvent(new Event('boz_shell_updated'));
   };
 
@@ -1005,22 +1031,22 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                 )}
 
                 {activeTab === 'providers' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <div>
-                      <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-primary)' }}>Integrations</h3>
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+                      <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '2px', color: 'var(--text-primary)' }}>Integrations</h3>
+                      <p style={{ fontSize: '11px', lineHeight: 1.45, color: 'var(--text-muted)', marginBottom: '10px' }}>
                         Configure hosted, routed, or local models. Credentials are write-only and stay on this device.
                       </p>
 
                       {error && (
-                        <div role="alert" style={{ marginBottom: '16px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)', fontSize: '12px' }}>
+                        <div role="alert" style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: '7px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)', fontSize: '11px' }}>
                           {error}
                         </div>
                       )}
                       
                       {/* Search Bar */}
-                      <div style={{ marginBottom: '16px', position: 'relative' }}>
-                        <i className="fa-solid fa-search" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '12px' }}></i>
+                      <div style={{ marginBottom: '10px', position: 'relative' }}>
+                        <i className="fa-solid fa-search" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '11px' }}></i>
                         <input
                           type="text"
                           placeholder="Search OpenAI, Anthropic, Groq, OpenRouter..."
@@ -1028,13 +1054,13 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                           onChange={(e) => setSearchQuery(e.target.value)}
                           style={{
                             width: '100%', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.1)',
-                            color: 'var(--text-primary)', padding: '10px 12px 10px 36px', borderRadius: '8px', fontSize: '13px', outline: 'none',
+                            color: 'var(--text-primary)', padding: '7px 10px 7px 30px', borderRadius: '7px', fontSize: '12px', outline: 'none',
                             transition: 'border-color 0.2s'
                           }}
                         />
                       </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         {filteredProviders.map(p => {
                           const isExpanded = expandedProvider === p.id;
                           const isActiveProvider = config?.provider === p.id;
@@ -1046,7 +1072,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                             <div 
                               key={p.id}
                               style={{
-                                display: 'flex', flexDirection: 'column', borderRadius: '12px',
+                                display: 'flex', flexDirection: 'column', borderRadius: '10px',
                                 border: `1px solid ${isExpanded ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.05)'}`,
                                 background: isExpanded ? 'rgba(255, 255, 255, 0.03)' : 'transparent',
                                 transition: 'all 0.2s ease', overflow: 'hidden',
@@ -1055,64 +1081,72 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                             >
                               <div 
                                 onClick={() => setExpandedProvider(isExpanded ? null : p.id)}
-                                style={{ display: 'flex', alignItems: 'center', padding: '16px', cursor: 'pointer', gap: '16px' }}
+                                style={{ display: 'flex', alignItems: 'center', padding: '9px 12px', cursor: 'pointer', gap: '10px' }}
                               >
-                                <div style={{ color: isActiveProvider ? 'var(--text-primary)' : 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px' }}>{p.icon}</div>
-                                <div style={{ flex: 1 }}>
-                                  <div style={{ fontSize: '14px', fontWeight: 600, color: isActiveProvider ? 'var(--text-primary)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    {p.name}
-                                    {isActiveProvider && <span style={{ border: '1px solid rgba(34, 197, 94, 0.35)', color: 'var(--bull)', padding: '2px 8px', borderRadius: '4px', fontSize: '10px', fontWeight: 600, textTransform: 'uppercase' }}>Active</span>}
+                                <div style={{ color: isActiveProvider ? 'var(--text-primary)' : 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '22px', height: '22px', flexShrink: 0 }}>{p.icon}</div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                    <span style={{ fontSize: '13px', fontWeight: 600, color: isActiveProvider ? 'var(--text-primary)' : 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.name}</span>
+                                    {isActiveProvider && <span style={{ border: '1px solid rgba(34, 197, 94, 0.35)', color: 'var(--bull)', padding: '0 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', lineHeight: 1.6 }}>Active</span>}
+                                    {isActiveProvider && config?.model && (
+                                      <span
+                                        title={config.model}
+                                        style={{ marginLeft: 'auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '10.5px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
+                                      >
+                                        {config.model}
+                                      </span>
+                                    )}
                                   </div>
-                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{p.description}</div>
+                                  <div style={{ fontSize: '11px', lineHeight: 1.35, color: 'var(--text-muted)', marginTop: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.description}</div>
                                 </div>
-                                <div style={{ color: 'var(--text-muted)' }}>
+                                <div style={{ color: 'var(--text-muted)', fontSize: '11px', flexShrink: 0 }}>
                                   <i className={`fa-solid fa-chevron-${isExpanded ? 'up' : 'down'}`}></i>
                                 </div>
                               </div>
                               
                               {/* Expanded Content Area */}
                               {isExpanded && p.available && (
-                                <div style={{ padding: '20px 16px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', background: 'rgba(0, 0, 0, 0.2)' }}>
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                                <div style={{ padding: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', background: 'rgba(0, 0, 0, 0.2)' }}>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                                     
                                     {p.id === 'custom' && (
-                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                                         <div>
-                                          <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '8px' }}>Endpoint</label>
-                                          <div style={{ display: 'flex', gap: '8px' }}>
+                                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Endpoint</label>
+                                          <div style={{ display: 'flex', gap: '6px' }}>
                                             <input
                                               type="text"
                                               value={customUrl}
                                               onChange={(e) => setCustomUrl(e.target.value)}
                                               placeholder="http://localhost:20128/v1"
-                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 8px', borderRadius: '6px', fontSize: '11.5px', fontFamily: 'monospace', outline: 'none' }}
                                             />
                                             <button
                                               onClick={saveCustomEndpoint}
                                               disabled={saving}
-                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
                                             >
                                               Save
                                             </button>
                                           </div>
                                         </div>
                                         <div>
-                                          <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
                                             API Key (optional) · {credentialConfigured('custom') ? 'configured' : 'not configured'}
                                           </label>
-                                          <div style={{ display: 'flex', gap: '8px' }}>
+                                          <div style={{ display: 'flex', gap: '6px' }}>
                                             <input
                                               type="password"
                                               value={customKey}
                                               onChange={(e) => setCustomKey(e.target.value)}
                                               autoComplete="new-password"
                                               placeholder={credentialConfigured('custom') ? 'Enter a replacement key' : 'Leave blank if the provider does not require a key'}
-                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 8px', borderRadius: '6px', fontSize: '11.5px', fontFamily: 'monospace', outline: 'none' }}
                                             />
                                             <button
                                               onClick={() => saveCredential('custom')}
                                               disabled={saving || !customKey.trim()}
-                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
                                             >
                                               Save Key
                                             </button>
@@ -1120,7 +1154,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                               <button
                                                 onClick={() => clearCredential('custom')}
                                                 disabled={saving}
-                                                style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--danger)', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                                                style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--danger)', padding: '6px 10px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
                                               >
                                                 Clear
                                               </button>
@@ -1136,7 +1170,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                             refreshing={fetchingCustomModels}
                                             disabled={saving}
                                           />
-                                          <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                                          <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
                                             <input
                                               type="text"
                                               value={customModelDraft}
@@ -1148,11 +1182,11 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                                 }
                                               }}
                                               placeholder="Add model id, then Enter"
-                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 8px', borderRadius: '6px', fontSize: '11.5px', fontFamily: 'monospace', outline: 'none' }}
                                             />
                                             <button
                                               onClick={() => addCustomModel(customModelDraft)}
-                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
                                             >
                                               Add
                                             </button>
@@ -1162,27 +1196,27 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                     )}
 
                                     {p.id === 'offline' && (
-                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                                         <div>
-                                          <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '8px' }}>Ollama endpoint</label>
-                                          <div style={{ display: 'flex', gap: '8px' }}>
+                                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Ollama endpoint</label>
+                                          <div style={{ display: 'flex', gap: '6px' }}>
                                             <input
                                               type="url"
                                               value={offlineUrl}
                                               onChange={(event) => setOfflineUrl(event.target.value)}
                                               placeholder="http://localhost:11434"
                                               spellCheck={false}
-                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                                              style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 8px', borderRadius: '6px', fontSize: '11.5px', fontFamily: 'monospace', outline: 'none' }}
                                             />
                                             <button
                                               onClick={saveOfflineEndpoint}
                                               disabled={saving}
-                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                                              style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', padding: '6px 10px', borderRadius: '6px', fontSize: '11px', cursor: 'pointer' }}
                                             >
                                               Save
                                             </button>
                                           </div>
-                                          <p style={{ color: 'var(--text-muted)', fontSize: '11px', margin: '8px 0 0' }}>
+                                          <p style={{ color: 'var(--text-muted)', fontSize: '10.5px', margin: '6px 0 0' }}>
                                             This stays on your machine by default and does not require an API key.
                                           </p>
                                         </div>
@@ -1192,24 +1226,24 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                     {/* Credentials are write-only and remain server-side. */}
                                     {p.id !== 'custom' && p.id !== 'offline' && (
                                     <div>
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                                        <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600, margin: 0 }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                        <label style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, margin: 0 }}>
                                           API Credential · {credentialConfigured(p.id as CredentialProviderId) ? 'configured' : 'not configured'}
                                         </label>
                                       </div>
-                                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '8px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '6px', borderRadius: '7px', border: '1px solid rgba(255,255,255,0.05)' }}>
                                         <input
                                           type="password"
                                           value={credentialDrafts[p.id as CredentialProviderId]}
                                           onChange={(e) => setCredentialDrafts((current) => ({ ...current, [p.id]: e.target.value }))}
                                           autoComplete="new-password"
                                           placeholder={credentialConfigured(p.id as CredentialProviderId) ? 'Enter a replacement credential' : 'Enter API credential'}
-                                          style={{ flex: 1, background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '12px', outline: 'none', fontFamily: 'monospace' }}
+                                          style={{ flex: 1, background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '11.5px', outline: 'none', fontFamily: 'monospace' }}
                                         />
                                         <button
                                           onClick={() => saveCredential(p.id as CredentialProviderId)}
                                           disabled={saving || !credentialDrafts[p.id as CredentialProviderId].trim()}
-                                          style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', fontSize: '11px', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer' }}
+                                          style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-primary)', fontSize: '10.5px', padding: '3px 9px', borderRadius: '4px', cursor: 'pointer' }}
                                         >
                                           Save
                                         </button>
@@ -1217,14 +1251,14 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                           <button
                                             onClick={() => clearCredential(p.id as CredentialProviderId)}
                                             disabled={saving}
-                                            style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
+                                            style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '3px' }}
                                             title="Remove credential"
                                           >
                                             <i className="fa-solid fa-trash-can"></i>
                                           </button>
                                         )}
                                       </div>
-                                      <p style={{ color: 'var(--text-muted)', fontSize: '11px', margin: '8px 0 0' }}>
+                                      <p style={{ color: 'var(--text-muted)', fontSize: '10.5px', margin: '6px 0 0' }}>
                                         Saved credentials are never returned to or persisted by the browser.
                                       </p>
                                     </div>
@@ -1232,9 +1266,9 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
 
                                     {/* Supported Models Badges */}
                                     {p.id !== 'custom' && providerModels.length > 0 && (
-                                      <div style={{ marginTop: '8px' }}>
-                                        <label style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, margin: '0 0 8px 0', display: 'block', textTransform: 'uppercase' }}>Select a model</label>
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                      <div style={{ marginTop: '4px' }}>
+                                        <label style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600, margin: '0 0 6px 0', display: 'block', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Select a model</label>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                                           {providerModels.map((model) => (
                                             <ModelBadge
                                               key={model.id}
@@ -1249,14 +1283,14 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                     )}
 
                                     {/* Actions */}
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '16px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '12px' }}>
                                       {!isActiveProvider && (
                                         <button 
                                           onClick={() => updateConfig({ provider: p.id }, `${p.name} activated`)}
                                           disabled={saving}
                                           style={{
                                             background: 'var(--text-primary)', color: 'var(--bg-primary)', border: 'none',
-                                            padding: '8px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer'
+                                            padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer'
                                           }}
                                         >
                                           Set as Active Provider
@@ -1268,10 +1302,10 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                         disabled={testLoading || !isActiveProvider}
                                         style={{ 
                                           background: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.1)', 
-                                          color: 'var(--text-primary)', padding: '8px 16px', borderRadius: '6px', 
-                                          fontSize: '13px', fontWeight: 600, cursor: isActiveProvider ? 'pointer' : 'not-allowed',
+                                          color: 'var(--text-primary)', padding: '6px 12px', borderRadius: '6px',
+                                          fontSize: '12px', fontWeight: 600, cursor: isActiveProvider ? 'pointer' : 'not-allowed',
                                           opacity: isActiveProvider ? 1 : 0.5,
-                                          transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '8px'
+                                          transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', gap: '6px'
                                         }}
                                         title={!isActiveProvider ? "Must be active provider to test connection" : ""}
                                       >
@@ -1280,7 +1314,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                     </div>
 
                                     {isActiveProvider && testResult && (
-                                      <p role="status" style={{ margin: 0, color: testResult.success ? 'var(--bull)' : 'var(--danger)', fontSize: '12px' }}>
+                                      <p role="status" style={{ margin: 0, color: testResult.success ? 'var(--bull)' : 'var(--danger)', fontSize: '11px' }}>
                                         {testResult.success ? <i className="fa-solid fa-check" style={{ marginRight: '6px' }} /> : <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '6px' }} />}
                                         {testResult.message}{testResult.latencyMs !== undefined ? ` (${testResult.latencyMs} ms)` : ''}
                                       </p>
@@ -1301,7 +1335,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                     <div>
                       <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '4px', color: 'var(--text-primary)' }}>Looks</h3>
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>Fonts, theme, spacing, and motion. Applies immediately.</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>Fonts, theme, surface, spacing, and motion. Applies immediately.</p>
 
                       <SettingRow
                         title="Theme"
@@ -1325,6 +1359,26 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                             applyTheme(themeNext);
                             window.dispatchEvent(new Event('boz_theme_changed'));
                             showToast(themeNext === 'light' ? 'Light theme on' : 'Dark theme on');
+                          }}
+                        />
+                      </SettingRow>
+
+                      <SettingRow
+                        stacked
+                        title="Surface"
+                        description="Gradient is the soft card wash. Flat paints every panel one solid colour — same borders and corners, no wash."
+                      >
+                        <SegmentedControl
+                          ariaLabel="Surface"
+                          value={surface}
+                          options={[
+                            { value: 'gradient', label: 'Gradient' },
+                            { value: 'flat', label: 'Flat' },
+                          ]}
+                          onChange={(next) => {
+                            const surfaceNext = next === 'flat' ? 'flat' : 'gradient';
+                            saveShellVisuals({ surface: surfaceNext });
+                            showToast(surfaceNext === 'flat' ? 'Flat surface on' : 'Gradient surface on');
                           }}
                         />
                       </SettingRow>
@@ -1434,6 +1488,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                                 chatText,
                                 font,
                                 motion,
+                                surface,
                               });
                             } catch {
                               // Layout prefs are optional.
@@ -1455,7 +1510,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
                         <div>
                           <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>Reset layout</div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Restore sidebar and ticker tape defaults.</div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Restore sidebar, ticker tape, and appearance defaults.</div>
                         </div>
                         <button
                           type="button"
@@ -1466,6 +1521,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                             setChatTextState(DEFAULT_SHELL_PREFERENCES.chatText);
                             setFontState(DEFAULT_SHELL_PREFERENCES.font);
                             setMotionState(DEFAULT_SHELL_PREFERENCES.motion);
+                            setSurfaceState(DEFAULT_SHELL_PREFERENCES.surface);
                             try {
                               writeShellPreferences(window.localStorage, { ...DEFAULT_SHELL_PREFERENCES });
                             } catch {
