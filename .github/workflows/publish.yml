@@ -59,16 +59,63 @@ jobs:
             throw 'TAURI_SIGNING_PRIVATE_KEY is required to create signed BOZ updater artifacts.'
           }
           # Passwordless keys are supported by Tauri. Artifact signing remains mandatory.
-      - name: Build signed NSIS package
+      - name: Detect Authenticode signing
+        id: authenticode
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+          REQUIRE_AUTHENTICODE_SIGNING: ${{ vars.REQUIRE_AUTHENTICODE_SIGNING }}
+        run: |
+          $pfx = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)
+          $azure = -not [string]::IsNullOrWhiteSpace($env:AZURE_ARTIFACT_SIGNING_ENDPOINT) -and
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_ARTIFACT_SIGNING_ACCOUNT) -and
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE)
+          $backend = if ($azure) { 'azure' } elseif ($pfx) { 'pfx' } else { 'none' }
+          "backend=$backend" >> $env:GITHUB_OUTPUT
+          "enabled=$((($backend -ne 'none')).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if ($backend -ne 'none') {
+            Write-Host "Authenticode signing is configured for this run ($backend)."
+            exit 0
+          }
+          if ($env:REQUIRE_AUTHENTICODE_SIGNING -eq 'true') {
+            throw 'REQUIRE_AUTHENTICODE_SIGNING is true but no WINDOWS_CERTIFICATE or Azure Artifact Signing secrets are configured.'
+          }
+          Write-Warning 'No Authenticode certificate is configured. The installers will be unsigned and Windows SmartScreen will show an unknown publisher.'
+      - name: Install Azure Artifact Signing CLI
+        if: steps.authenticode.outputs.backend == 'azure'
+        run: cargo install artifact-signing-cli --locked
+      - name: Build NSIS package
+        if: steps.authenticode.outputs.enabled != 'true'
         run: npm run build:package
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Build Authenticode-signed NSIS package
+        if: steps.authenticode.outputs.enabled == 'true'
+        run: npm run build:package:signed
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          REQUIRE_AUTHENTICODE_SIGNING: 'true'
       - name: Smoke-test desktop lifecycle and record memory
         shell: pwsh
         run: ./scripts/smoke-desktop.ps1
       - name: Stage and verify native assets
         shell: pwsh
+        env:
+          AUTHENTICODE_ENABLED: ${{ steps.authenticode.outputs.enabled }}
         run: |
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
           if ('${{ inputs.tag }}' -ne "v$version") { throw 'Release tag must exactly match package.json.' }
@@ -88,7 +135,21 @@ jobs:
           # NSIS uses its own 32-bit bootstrap executable on every target. Verify
           # the application payload instead of misclassifying that installer stub.
           ./scripts/verify-pe-architecture.ps1 -Path 'src-tauri/target/release/boz-desktop.exe' -Expected '${{ matrix.updater_arch }}'
-          ./scripts/smoke-nsis.ps1 -InstallerPath $installer.FullName
+          # A downloadable setup must carry the BOZ mark and real publisher
+          # metadata, not the generic Windows icon or an empty CompanyName.
+          ./scripts/verify-windows-artifacts.ps1 `
+            -InstallerPath $installer.FullName `
+            -ApplicationPath 'src-tauri/target/release/boz-desktop.exe' `
+            -ExpectedVersion $version
+          if ($env:AUTHENTICODE_ENABLED -eq 'true') {
+            ./scripts/verify-windows-signing.ps1 -Path $installer.FullName -RequireSigned
+            # Tauri restores the unsigned, unpatched app binary after embedding
+            # the signed copy in the installer, so the installed payload and the
+            # uninstaller NSIS signed are the artifacts the gate must inspect.
+            ./scripts/smoke-nsis.ps1 -InstallerPath $installer.FullName -RequireSignature
+          } else {
+            ./scripts/smoke-nsis.ps1 -InstallerPath $installer.FullName
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: boz-windows-${{ matrix.asset_arch }}

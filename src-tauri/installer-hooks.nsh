@@ -17,6 +17,13 @@
 ; outlived it, and waiting for the file handle to be released keeps the update
 ; from ever reaching that dialog.
 ;
+; The sidecar is stopped through the Windows Restart Manager, which finds the
+; process holding this exact image open. That replaces the old scan that
+; started a hidden PowerShell with an execution-policy bypass: installer
+; scripts doing that are a common antivirus heuristic, and matching the open
+; file is both narrower (other Node.js processes are never touched) and
+; quieter than matching `node.exe` by name.
+;
 ; Registers used here ($0..$3) are scratch only; `$INSTDIR` and friends are
 ; untouched.
 
@@ -42,27 +49,10 @@ Function BozInstFilesShow
   ${EndIf}
 FunctionEnd
 
-; Path of a 64-bit Windows PowerShell in `${BozPs}`.
-;
-; `$SYSDIR` is redirected to SysWOW64 because the installer is a 32-bit
-; process, and 32-bit PowerShell cannot read the image path of a 64-bit
-; process: `Get-Process ... .Path` comes back empty there, so the sidecar
-; filter matched nothing and the kill silently did nothing. Sysnative is the
-; 64-bit view and exists exactly when the installer runs as a 32-bit process on
-; a 64-bit system.
-!macro BozFindPowerShell BozPs
-  StrCpy ${BozPs} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
-  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
-    StrCpy ${BozPs} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
-  ${EndIf}
-!macroend
-
 ; Close BOZ and the Node.js sidecar it supervises.
 ;
-; Sidecar processes are scoped by executable path inside this installation:
-; other Node.js processes on the machine are none of our business and are never
-; touched. `$$` is NSIS's escape for a literal `$`, so `$$_` reaches PowerShell
-; as `$_`.
+; The sidecar is scoped by the image inside this installation: other Node.js
+; processes on the machine are none of our business and are never touched.
 !macro BozCloseApp
   StrCpy $BozClosedRunningApp 0
 
@@ -80,12 +70,10 @@ FunctionEnd
 
   ; Stop a sidecar that outlived BOZ (crash, forced shutdown, a previous
   ; install that finished while the old sidecar was still serving).
+  ; `RestartManager_ShutdownFile` registers the exact image and shuts down the
+  ; processes that have it open; it returns 0 when the session ran cleanly.
   ${If} ${FileExists} "$INSTDIR\resources\node.exe"
-    !insertmacro BozFindPowerShell $2
-    System::Call 'kernel32::SetEnvironmentVariableW(w "BOZ_INSTALL_ROOT", w "$INSTDIR") i.r0'
-    nsExec::ExecToStack '"$2" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { try { [System.IO.Path]::GetFullPath($$_.Path).StartsWith($$env:BOZ_INSTALL_ROOT, [System.StringComparison]::OrdinalIgnoreCase) } catch { $$false } } | Stop-Process -Force -ErrorAction SilentlyContinue"'
-    Pop $0
-    Pop $1
+    !insertmacro RestartManager_ShutdownFile "$INSTDIR\resources\node.exe" $0
     ${If} $0 = 0
       DetailPrint "Stopped the ${PRODUCTNAME} Node.js sidecar."
     ${EndIf}

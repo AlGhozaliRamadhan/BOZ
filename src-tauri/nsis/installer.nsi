@@ -108,6 +108,14 @@ VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
 VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
+; BOZ: the publisher is part of the file's Properties dialog, and an empty
+; CompanyName makes a downloaded setup look anonymous even before SmartScreen
+; is involved. Values come from `bundle.publisher` / `bundle.homepage`.
+VIAddVersionKey "CompanyName" "${MANUFACTURER}"
+VIAddVersionKey "InternalName" "${PRODUCTNAME}"
+!if "${HOMEPAGE}" != ""
+  VIAddVersionKey "Comments" "${HOMEPAGE}"
+!endif
 
 # additional plugins
 !addplugindir "${ADDITIONALPLUGINSPATH}"
@@ -546,6 +554,21 @@ Function .onInit
   !endif
 
   !insertmacro SetContext
+
+  ; BOZ: `bundle.publisher` used to be derived from the identifier ("agr77"),
+  ; so existing installations recorded their directory under
+  ; `Software\agr77\BOZ`. The publisher is now the real name; carry the old
+  ; value forward once so an upgrade still finds (and updates) the directory
+  ; the user chose instead of treating the install as new.
+  ${If} "${MANUFACTURER}" != "agr77"
+    ReadRegStr $R9 SHCTX "Software\agr77\${PRODUCTNAME}" ""
+    ${If} $R9 != ""
+      ReadRegStr $R8 SHCTX "${MANUPRODUCTKEY}" ""
+      ${If} $R8 == ""
+        WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $R9
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 
   ; BOZ: a setup executable started by hand over an existing installation is an
   ; update. Keep the wizard for a first install, but skip every page and reuse

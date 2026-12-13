@@ -1,5 +1,8 @@
 param(
-  [Parameter(Mandatory = $true)][string]$InstallerPath
+  [Parameter(Mandatory = $true)][string]$InstallerPath,
+  # Automated release runs pass this so the installed payload, including the
+  # uninstaller NSIS signs at compile time, must carry a valid signature.
+  [switch]$RequireSignature
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +33,10 @@ try {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
       throw "Installed BOZ file is missing: $path"
     }
+  }
+
+  if ($RequireSignature) {
+    & "$PSScriptRoot\verify-windows-signing.ps1" -Path @($application, $uninstaller) -RequireSigned
   }
 
   & "$PSScriptRoot\smoke-desktop.ps1" `
