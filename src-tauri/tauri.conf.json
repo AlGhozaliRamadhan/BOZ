@@ -33,6 +33,8 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
+    "publisher": "AlGhozali Ramadhan",
+    "homepage": "https://github.com/AlGhozaliRamadhan/BOZ",
     "copyright": "© 2026 BOZ",
     "resources": ["resources/**/*"],
     "icon": [

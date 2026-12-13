@@ -9,7 +9,7 @@ Download the matching per-user NSIS installer from the [latest release](https://
 - `boz-v<VERSION>-windows-x64-setup.exe`
 - `boz-v<VERSION>-windows-arm64-setup.exe`
 
-The installer does not require administrator privileges. Initial beta installers are not Authenticode-signed and may show a SmartScreen **Unknown publisher** warning. The in-app update files are separately signed and tampered updates are rejected.
+The installer does not require administrator privileges. Release installers carry the BOZ icon and publisher metadata. The release pipeline Authenticode-signs the installer and application when signing credentials are configured; without a certificate Windows SmartScreen may show an **Unknown publisher** warning. See the [Windows code signing guide](https://github.com/AlGhozaliRamadhan/BOZ/blob/main/docs/windows-signing.md) for the certificate options, repository secrets, and the limits of Windows SmartScreen reputation. The in-app update files are separately signed and tampered updates are rejected.
 
 BOZ checks for updates once per launch. Use **Settings → Version & Updates** or **About BOZ** for an on-demand check; available updates download, verify, install, and restart automatically. The tray's **Check for updates** command remains available. Closing the main window leaves BOZ in the tray; choose **Quit** to stop the bundled server and release its memory.
 

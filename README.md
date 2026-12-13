@@ -86,7 +86,7 @@ Download the installer for your Windows 11 computer from the [latest GitHub Rele
 - `boz-v<VERSION>-windows-x64-setup.exe` for Intel and AMD PCs.
 - `boz-v<VERSION>-windows-arm64-setup.exe` for ARM64 PCs.
 
-The per-user installer does not require administrator privileges. Early beta installers are not Authenticode-signed, so Windows SmartScreen may display an **Unknown publisher** warning. BOZ application updates are still cryptographically signed and are rejected if they are modified.
+The per-user installer does not require administrator privileges. Release installers carry the BOZ icon and publisher metadata. The release pipeline Authenticode-signs the installer and application when signing credentials are configured; without a certificate Windows SmartScreen can display an **Unknown publisher** warning. See [`docs/windows-signing.md`](docs/windows-signing.md) for the certificate options and what Windows reputation does and does not fix. BOZ application updates are separately signed and are rejected if they are modified.
 
 Closing the window keeps BOZ running in the system tray. Check and apply signed updates from **Settings → Version & Updates** or **About BOZ**; BOZ downloads, verifies, installs, and restarts automatically. The tray menu remains available to reopen BOZ, check for updates, opt in to **Start with Windows**, or quit completely. Autostart is disabled by default and starts BOZ hidden when enabled.
 
@@ -179,6 +179,7 @@ Desktop development requires Node.js 24.15.0 for release-equivalent packaging, t
 | `npm run build:web` | Create the production web build. |
 | `npm run prepare:desktop` | Build and sanitize the standalone server, then bundle the pinned Node runtime. |
 | `npm run build:package` | Build the per-user NSIS desktop installer and updater signature. |
+| `npm run build:package:signed` | Build the same installer through the optional Authenticode signing overlay. |
 | `npm run typecheck` | Type-check the application without emitting files. |
 | `npm test` | Run the Vitest test suite once. |
 | `npm run test:watch` | Run tests in watch mode. |
