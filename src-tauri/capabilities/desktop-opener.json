@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop-opener",
-  "description": "Allow the fixed BOZ dashboard origin to open ordinary web links, operate frameless window chrome, follow in-app update status events, and use BOZ's configured signed updater.",
+  "description": "Allow the fixed BOZ dashboard origin to open ordinary web links, operate frameless window chrome, follow in-app update status events, use BOZ's configured signed updater, and call the host commands behind the update prompt.",
   "windows": ["main"],
   "remote": {
     "urls": ["http://127.0.0.1:21526/*"]
@@ -16,6 +16,7 @@
     "core:window:allow-close",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "updater:default"
+    "updater:default",
+    "allow-desktop-update"
   ]
 }
