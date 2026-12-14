@@ -612,6 +612,9 @@ async function runStream(
         effort: params.effort,
         thinking: params.thinking,
         model: params.model || undefined,
+        // A stable identity per conversation: OpenCode's free tier is metered
+        // per session, and the chat id is already exactly that.
+        sessionId,
         continueFrom: params.continueFrom,
         interrupted: params.interrupted,
       }),

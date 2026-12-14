@@ -15,6 +15,7 @@ import { OPENAI_MODELS } from '@/config/openai.config';
 import { ANTHROPIC_MODELS } from '@/config/anthropic.config';
 import { GROQ_MODELS } from '@/config/groq.config';
 import { OPENROUTER_MODELS } from '@/config/openrouter.config';
+import { opencodeModelsFor } from '@/config/opencode.config';
 import { describeReasoningSupport } from '@/shared/reasoning-support';
 import {
   settingsRepository,
@@ -37,7 +38,7 @@ import { resolveSymbol } from '@/shared/market-constants';
 import { log } from '@/utils/logger';
 
 const PROVIDERS: AIProvider[] = [
-  'github', 'offline', 'nvidia', 'custom', 'openai', 'anthropic', 'groq', 'openrouter',
+  'github', 'offline', 'nvidia', 'custom', 'openai', 'anthropic', 'groq', 'openrouter', 'opencode',
 ];
 const RISK_MODES: RiskMode[] = ['auto', 'on', 'off'];
 const ALLOWED_UPDATE_FIELDS = new Set([
@@ -52,6 +53,7 @@ const ALLOWED_UPDATE_FIELDS = new Set([
   'anthropicKey',
   'groqKey',
   'openrouterKey',
+  'opencodeKey',
   'offlineUrl',
   'customKey',
   'customUrl',
@@ -70,6 +72,7 @@ interface SettingsUpdate {
   anthropicKey?: string;
   groqKey?: string;
   openrouterKey?: string;
+  opencodeKey?: string;
   offlineUrl?: string;
   customKey?: string;
   customUrl?: string;
@@ -154,6 +157,7 @@ function parseSettingsUpdate(input: unknown): SettingsUpdate {
     anthropicKey: optionalString(input, 'anthropicKey', 8_192),
     groqKey: optionalString(input, 'groqKey', 8_192),
     openrouterKey: optionalString(input, 'openrouterKey', 8_192),
+    opencodeKey: optionalString(input, 'opencodeKey', 8_192),
     offlineUrl: optionalString(input, 'offlineUrl', 2_048),
     customKey: optionalString(input, 'customKey', 8_192),
     customUrl: optionalString(input, 'customUrl', 2_048),
@@ -192,6 +196,7 @@ function providerSetupState(): ProviderSetupState {
     provider === 'anthropic' ? Boolean(config.anthropic.apiKey) :
     provider === 'groq' ? Boolean(config.groq.apiKey) :
     provider === 'openrouter' ? Boolean(config.openrouter.apiKey) :
+    provider === 'opencode' ? Boolean(config.opencode.apiKey) :
     provider === 'offline' ? Boolean(config.offline.endpoint) :
     Boolean(config.custom.model);
   // A missing model short-circuits even when a credential exists — a key with
@@ -211,6 +216,7 @@ async function settingsPayload() {
     anthropic: withCurrentModel(ANTHROPIC_MODELS, config.anthropic.model),
     groq: withCurrentModel(GROQ_MODELS, config.groq.model),
     openrouter: withCurrentModel(OPENROUTER_MODELS, config.openrouter.model),
+    opencode: withCurrentModel(opencodeModelsFor(config.opencode.endpoint), config.opencode.model),
   };
   return {
     provider: config.aiProvider,
@@ -225,6 +231,7 @@ async function settingsPayload() {
     hasAnthropicKey: Boolean(config.anthropic.apiKey),
     hasGroqKey: Boolean(config.groq.apiKey),
     hasOpenrouterKey: Boolean(config.openrouter.apiKey),
+    hasOpencodeKey: Boolean(config.opencode.apiKey),
     hasCustomKey: Boolean(config.custom.apiKey),
     offlineUrl: config.offline.endpoint,
     customUrl: config.custom.endpoint,
@@ -312,6 +319,7 @@ export async function PUT(request: NextRequest) {
         anthropic: 'ANTHROPIC_AI_MODEL',
         groq: 'GROQ_AI_MODEL',
         openrouter: 'OPENROUTER_AI_MODEL',
+        opencode: 'OPENCODE_AI_MODEL',
       };
       envUpdates[modelKey[targetProvider]] = body.model;
     }
@@ -321,6 +329,7 @@ export async function PUT(request: NextRequest) {
     if (body.anthropicKey !== undefined) envUpdates.ANTHROPIC_API_KEY = body.anthropicKey || null;
     if (body.groqKey !== undefined) envUpdates.GROQ_API_KEY = body.groqKey || null;
     if (body.openrouterKey !== undefined) envUpdates.OPENROUTER_API_KEY = body.openrouterKey || null;
+    if (body.opencodeKey !== undefined) envUpdates.OPENCODE_API_KEY = body.opencodeKey || null;
     if (body.customKey !== undefined) envUpdates.CUSTOM_AI_KEY = body.customKey || null;
 
     if (Object.keys(envUpdates).length > 0) {

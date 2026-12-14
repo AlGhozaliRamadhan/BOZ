@@ -148,6 +148,7 @@ export class AIService {
       case 'anthropic': return this.analyzeWithCloudProvider(prompt, 'Anthropic', config.anthropic.apiKey);
       case 'groq': return this.analyzeWithCloudProvider(prompt, 'Groq', config.groq.apiKey);
       case 'openrouter': return this.analyzeWithCloudProvider(prompt, 'OpenRouter', config.openrouter.apiKey);
+      case 'opencode': return this.analyzeWithCloudProvider(prompt, 'OpenCode', config.opencode.apiKey);
       default:        return this.analyzeWithGitHub(prompt);
     }
   }

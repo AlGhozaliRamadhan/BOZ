@@ -14,6 +14,12 @@ export async function createCustomProviderClient(options: {
   endpoint: string;
   apiKey?: string;
   timeoutMs?: number;
+  /**
+   * Extra default headers for a gateway that keys conversations by one (the
+   * OpenCode session header). Passed to the SDK, so they ride on every request
+   * the returned client makes.
+   */
+  defaultHeaders?: Record<string, string>;
 }): Promise<OpenAI> {
   const baseURL = await validateCustomProviderEndpoint(options.endpoint);
   return new OpenAI({
@@ -21,6 +27,9 @@ export async function createCustomProviderClient(options: {
     baseURL,
     timeout: options.timeoutMs,
     fetch: restrictedFetch,
+    ...(options.defaultHeaders && Object.keys(options.defaultHeaders).length > 0
+      ? { defaultHeaders: options.defaultHeaders }
+      : {}),
   });
 }
 

@@ -41,6 +41,7 @@ interface SettingsConfig {
   hasAnthropicKey: boolean;
   hasGroqKey: boolean;
   hasOpenrouterKey: boolean;
+  hasOpencodeKey: boolean;
   hasCustomKey: boolean;
   offlineUrl: string;
   customUrl: string;
@@ -56,7 +57,8 @@ type IntegrationProviderId =
   | 'openai'
   | 'anthropic'
   | 'groq'
-  | 'openrouter';
+  | 'openrouter'
+  | 'opencode';
 type CredentialProviderId = Exclude<IntegrationProviderId, 'offline'>;
 
 interface ConnectionResult {
@@ -128,6 +130,13 @@ const ALL_PROVIDERS = [
     name: 'OpenRouter',
     description: 'One OpenAI-compatible API for hundreds of models',
     icon: <ProviderIcon id="openrouter" name="OpenRouter" />,
+    available: true,
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    description: 'OpenCode Console models, including the free tier, keyed per chat session',
+    icon: <ProviderIcon id="opencode" name="OpenCode" />,
     available: true,
   },
   {
@@ -492,6 +501,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
     anthropic: '',
     groq: '',
     openrouter: '',
+    opencode: '',
   });
   const fetchSettings = useCallback(async () => {
     setLoading(true);
@@ -538,6 +548,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
         anthropic: '',
         groq: '',
         openrouter: '',
+        opencode: '',
       });
 
     } catch (err) {
@@ -663,6 +674,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
     anthropic: 'anthropicKey',
     groq: 'groqKey',
     openrouter: 'openrouterKey',
+    opencode: 'opencodeKey',
   };
 
   const credentialConfigured = (providerId: CredentialProviderId) => {
@@ -674,6 +686,7 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
       anthropic: Boolean(config?.hasAnthropicKey),
       groq: Boolean(config?.hasGroqKey),
       openrouter: Boolean(config?.hasOpenrouterKey),
+      opencode: Boolean(config?.hasOpencodeKey),
     };
     return configured[providerId];
   };

@@ -13,7 +13,8 @@ export type ProviderId =
   | 'openai'
   | 'anthropic'
   | 'groq'
-  | 'openrouter';
+  | 'openrouter'
+  | 'opencode';
 
 type EnvSnapshot = Record<string, string | undefined>;
 
@@ -52,7 +53,8 @@ function has(env: EnvSnapshot, key: string): boolean {
  *  2. A local `OPENAI_BASE_URL` means a router, so the provider is `custom`
  *     even when `OPENAI_API_KEY` is present.
  *  3. Hosted providers are only detected from a key that could actually reach
- *     their own API.
+ *     their own API. OpenCode is checked before the older cloud guesses so a
+ *     machine deliberately set up for it does not call a leftover provider.
  *  4. Nothing configured → `custom` (the local default), never a cloud guess.
  */
 export function resolveUnconfiguredProvider(env: EnvSnapshot): ProviderId {
@@ -62,6 +64,7 @@ export function resolveUnconfiguredProvider(env: EnvSnapshot): ProviderId {
   const openAiEndpoint = env.OPENAI_BASE_URL;
   const openAiIsLocalRouter = openAiKey && isLocalAiEndpoint(openAiEndpoint);
 
+  if (has(env, 'OPENCODE_API_KEY')) return 'opencode';
   if (openAiKey && !openAiIsLocalRouter) return 'openai';
   if (has(env, 'OPENROUTER_API_KEY')) return 'openrouter';
   if (has(env, 'ANTHROPIC_API_KEY')) return 'anthropic';

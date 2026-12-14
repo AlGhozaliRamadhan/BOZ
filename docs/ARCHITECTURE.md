@@ -37,7 +37,7 @@ See [CODEBASE_AUDIT.md](./CODEBASE_AUDIT.md) for findings, severity, and remedia
 | Desktop host | Tauri v2/Rust with WebView2, native tray, single instance, autostart, updater, and sidecar supervision |
 | Market data | `yahoo-finance2` |
 | Technical indicators | `technicalindicators` plus custom scoring and pattern heuristics |
-| LLM providers | GitHub Models, NVIDIA NIM, Ollama-compatible offline endpoint, and arbitrary OpenAI-compatible endpoint |
+| LLM providers | GitHub Models, NVIDIA NIM, OpenAI, Anthropic, Groq, OpenRouter, OpenCode Console, Ollama-compatible offline endpoint, and arbitrary OpenAI-compatible endpoint |
 | LLM client / validation | OpenAI SDK, Axios, and Ajv JSON-schema validation |
 | News and sentiment | RSS, Yahoo Finance, CNN/Alternative.me Fear & Greed, StockTwits, Reddit RSS, and optional Alpha Vantage/Finnhub/FRED sources |
 | Persistence | Atomic per-user dotenv settings, local JSON, and non-secret browser `localStorage`; no database |
@@ -65,7 +65,7 @@ flowchart LR
     Research --> Services
     Research --> LLM[Multi-provider LLM gateway]
     Services --> External[Yahoo, RSS, social and macro providers]
-    LLM --> Providers[GitHub, NVIDIA, Ollama or custom]
+    LLM --> Providers[GitHub, NVIDIA, OpenAI, Anthropic, Groq, OpenRouter, OpenCode, Ollama or custom]
     Routes --> LocalState[dotenv and JSON files]
     WebView --> WebViewState[localStorage]
 ```

@@ -66,6 +66,39 @@ describe('normalizeLlmFailure', () => {
     expect(isRetryableLlmFailure(normalizeLlmFailure(new Error('Invalid API key')))).toBe(false);
   });
 
+  it('treats the OpenCode free-tier refusal as a retryable rate limit, whatever status carries it', () => {
+    // Measured: the same sentence arrives as 429 from one gateway and as 402
+    // from a router that wraps it. A 402 is QUOTA by default, and QUOTA is
+    // never retried, so the plain 402 rule ended the turn for a spendable
+    // session. The phrase is the signal, not the status code.
+    const asterisk = normalizeLlmFailure({
+      status: 402,
+      message: '402 FreeUsageLimitError: Free usage limit reached. Subscribe to OpenCode Go for more.',
+    });
+    expect(asterisk.code).toBe('RATE_LIMIT');
+    expect(isRetryableLlmFailure(asterisk)).toBe(true);
+
+    const viaSdkBody = normalizeLlmFailure({
+      status: 402,
+      message: '402 Free models work in OpenCode. Use OpenCode to access free models.',
+      error: { type: 'FreeUsageLimitError', message: 'blocked' },
+    });
+    expect(viaSdkBody.code).toBe('RATE_LIMIT');
+
+    // A 429 with the same body is already retryable; this only proves the
+    // carve-out does not break it.
+    expect(normalizeLlmFailure({ status: 429, message: 'Free usage limit reached' }).code).toBe('RATE_LIMIT');
+  });
+
+  it('still reports a real insufficient-credits 402 as a quota', () => {
+    const real = normalizeLlmFailure({
+      status: 402,
+      message: '402 You have insufficient credits. Add credits to continue.',
+    });
+    expect(real.code).toBe('QUOTA');
+    expect(isRetryableLlmFailure(real)).toBe(false);
+  });
+
   it('returns UNKNOWN rather than throwing on junk input', () => {
     expect(normalizeLlmFailure(null).code).toBe('UNKNOWN');
     expect(normalizeLlmFailure(undefined).code).toBe('UNKNOWN');

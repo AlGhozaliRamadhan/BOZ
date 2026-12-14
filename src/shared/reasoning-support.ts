@@ -38,6 +38,10 @@ const EFFORT_TRANSPORT: Readonly<Record<string, ReasoningEffortTransport>> = {
   nvidia: 'budget',
   // OpenAI-compatible, so it accepts the key when the upstream model does.
   custom: 'native',
+  // A gateway fronting several vendors' models. Its own docs expose no effort
+  // knob, and an unknown key on a strict proxy costs the request, so the
+  // control stays honest about being local-only.
+  opencode: 'detect',
   anthropic: 'none',
   offline: 'detect',
 };

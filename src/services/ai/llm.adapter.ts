@@ -5,8 +5,19 @@ import type { LLMMessage, RawToolCall } from '../../types/llm.types.js';
 import type { ValidateFunction } from 'ajv';
 import { formatSchemaErrors } from './llm.schemas.js';
 import { createCustomProviderClient } from './custom-provider.client.js';
+import {
+  forgetOpencodeSession,
+  opencodeRequestKey,
+  opencodeSessionHeaders,
+} from './opencode-session.js';
 import { extractPrivateReasoning, sanitizeAssistantOutput } from '../../shared/assistant-output.js';
-import { LlmFailureError, llmHttpFailure } from '../../shared/llm-retry.js';
+import {
+  LlmFailureError,
+  isOpencodeGatewayRefusal,
+  llmHttpFailure,
+  normalizeLlmFailure,
+} from '../../shared/llm-retry.js';
+import { log } from '../../utils/logger.js';
 import {
   readAnthropicReasoning,
   readReasoningDelta,
@@ -120,6 +131,10 @@ function sanitizeOpenRouterModelId(raw: string): string {
 // 9router gateway). When tools carry no definitions the engine can skip the
 // tool round entirely instead of failing mid-stream.
 export function providerHonorsToolChoice(provider: string): boolean {
+  // OpenCode is deliberately absent: its catalog advertises per-model
+  // `tool_choice` capabilities, and several models accept only `auto`. Forcing
+  // a function name there rejects the turn, so the gateway gets the same
+  // treatment as a local router — the model chooses.
   return ['github', 'nvidia', 'openai', 'anthropic', 'groq', 'openrouter'].includes(provider);
 }
 
@@ -170,6 +185,60 @@ export class LLMAdapter {
       endpoint: config.custom.endpoint || 'http://localhost:20128/v1',
       timeoutMs: this.timeoutMs,
     });
+  }
+
+  /**
+   * Which conversation the OpenCode gateway should bill this request to.
+   *
+   * A chat turn passes its own session id. Callers without one (title
+   * generation, one-shot analyses) get a key derived from the request, which is
+   * stable for the turns of one exchange - never a random id, because a random
+   * id is presented as a brand-new free-tier session on every call.
+   */
+  private opencodeSessionKey(explicit: string | undefined, messages: LLMMessage[]): string {
+    const trimmed = (explicit ?? '').trim();
+    return trimmed || opencodeRequestKey(messages);
+  }
+
+  /**
+   * A client bound to one conversation's OpenCode session.
+   *
+   * The header rides on every request this client makes, and the client is
+   * built per call, so a rotated id is picked up by the very next attempt.
+   */
+  private opencodeClient(sessionKey: string): Promise<OpenAI> {
+    return createCustomProviderClient({
+      apiKey: config.opencode.apiKey,
+      endpoint: config.opencode.endpoint,
+      timeoutMs: this.timeoutMs,
+      defaultHeaders: opencodeSessionHeaders(sessionKey),
+    });
+  }
+
+  /**
+   * Drop a spent session id after the gateway refused it.
+   *
+   * The free-tier allowance is per session, and a large turn can spend it while
+   * a freshly minted id is admitted in the same minute. Rotating only on a
+   * refusal - never before a request - is what keeps a working conversation on
+   * one identity.
+   */
+  private noteOpencodeRefusal(sessionKey: string, error: unknown): void {
+    const failure = normalizeLlmFailure(error);
+    if (failure.aborted) return;
+    if (failure.code !== 'RATE_LIMIT' || !isOpencodeGatewayRefusal(failure.message)) return;
+    if (forgetOpencodeSession(sessionKey)) {
+      log.ai('opencode', 'free-tier refusal - rotated the session id for the next attempt');
+    }
+  }
+
+  private async opencodeRequest<T>(sessionKey: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      this.noteOpencodeRefusal(sessionKey, error);
+      throw error;
+    }
   }
 
   private cloudProviderConfig(provider: OpenAiCompatibleCloudProvider): OpenAiCompatibleCloudConfig {
@@ -308,6 +377,8 @@ export class LLMAdapter {
     responseFormat?: 'json';
     nvidiaMode?: NvidiaMode;
     reasoningEffort?: ReasoningEffort;
+    /** Conversation id for providers that key their allowance by session. */
+    providerSession?: string;
   }): Promise<string> {
     const provider = config.aiProvider;
     const temperature = options.temperature ?? 0.4;
@@ -334,6 +405,26 @@ export class LLMAdapter {
       const client = await this.customClient();
       const res = await client.chat.completions.create(params as any);
       return LLMAdapter.stripThinking(res.choices?.[0]?.message?.content ?? '');
+    }
+
+    if (provider === 'opencode') {
+      const modelName = model ?? config.opencode.model;
+      if (!modelName) throw new Error('No OpenCode model configured. Pick a model in chat.');
+      const sessionKey = this.opencodeSessionKey(options.providerSession, messages);
+      const params: Record<string, any> = {
+        model: modelName,
+        messages: toOpenAiMessages(messages) as any,
+        temperature,
+        max_tokens: maxTokens,
+      };
+      if (options.responseFormat === 'json') {
+        params.response_format = { type: 'json_object' };
+      }
+      return this.opencodeRequest(sessionKey, async () => {
+        const client = await this.opencodeClient(sessionKey);
+        const res = await client.chat.completions.create(params as any);
+        return LLMAdapter.stripThinking(res.choices?.[0]?.message?.content ?? '');
+      });
     }
 
     if (provider === 'nvidia') {
@@ -424,6 +515,8 @@ export class LLMAdapter {
     responseFormat?: 'json';
     nvidiaMode?: NvidiaMode;
     reasoningEffort?: ReasoningEffort;
+    /** Conversation id for providers that key their allowance by session. */
+    providerSession?: string;
   }): AsyncGenerator<LLMStreamChunk, void, unknown> {
     const provider = config.aiProvider;
     const temperature = options.temperature ?? 0.4;
@@ -451,6 +544,35 @@ export class LLMAdapter {
       const client = await this.customClient();
       const stream = await client.chat.completions.create(params as any);
       yield* readOpenAiCompatibleStream(stream as any);
+      return;
+    }
+
+    if (provider === 'opencode') {
+      const modelName = model ?? config.opencode.model;
+      if (!modelName) throw new Error('No OpenCode model configured. Pick a model in chat.');
+      const sessionKey = this.opencodeSessionKey(options.providerSession, messages);
+      const params: Record<string, any> = {
+        model: modelName,
+        messages: toOpenAiMessages(messages) as any,
+        temperature,
+        max_tokens: maxTokens,
+        stream: true,
+      };
+      if (options.responseFormat === 'json') {
+        params.response_format = { type: 'json_object' };
+      }
+      // No `reasoning_effort`: the gateway fronts models from several vendors
+      // and a strict OpenAI-compatible proxy is a bad place to discover an
+      // unsupported key. Such models set their own reasoning level; the effort
+      // tier still changes how many times BOZ verifies the answer.
+      try {
+        const client = await this.opencodeClient(sessionKey);
+        const stream = await client.chat.completions.create(params as any);
+        yield* readOpenAiCompatibleStream(stream as any);
+      } catch (error) {
+        this.noteOpencodeRefusal(sessionKey, error);
+        throw error;
+      }
       return;
     }
 
@@ -537,6 +659,8 @@ export class LLMAdapter {
     model?: string;
     reasoningEffort?: ReasoningEffort;
     toolChoice?: { type: 'function'; function: { name: string } };
+    /** Conversation id for providers that key their allowance by session. */
+    providerSession?: string;
   }): Promise<LLMMessage> {
     const provider = config.aiProvider;
     const temperature = options.temperature ?? 0.3;
@@ -590,6 +714,38 @@ export class LLMAdapter {
         const res = await client.chat.completions.create(plain as any);
         return LLMAdapter.normalizeOpenAIResponse(res.choices?.[0]?.message ?? {});
       }
+    }
+
+    if (provider === 'opencode') {
+      const modelName = model ?? config.opencode.model;
+      if (!modelName) throw new Error('No OpenCode model configured. Pick a model in chat.');
+      const sessionKey = this.opencodeSessionKey(options.providerSession, messages);
+      const params: Record<string, any> = {
+        model: modelName,
+        messages: toOpenAiMessages(messages) as any,
+        temperature,
+        max_tokens: maxTokens,
+      };
+      if (tools) {
+        params.tools = tools;
+        params.tool_choice = resolvedToolChoice;
+      }
+      // No `reasoning_effort`, same reason as the stream path: the gateway
+      // fronts several vendors and a rejected extra key would cost the turn.
+      return this.opencodeRequest(sessionKey, async () => {
+        const client = await this.opencodeClient(sessionKey);
+        try {
+          const res = await client.chat.completions.create(params as any);
+          return LLMAdapter.normalizeOpenAIResponse(res.choices?.[0]?.message ?? {});
+        } catch (err) {
+          if (!tools || !isToolPayloadRejection(err)) throw err;
+          const plain = { ...params };
+          delete plain.tools;
+          delete plain.tool_choice;
+          const res = await client.chat.completions.create(plain as any);
+          return LLMAdapter.normalizeOpenAIResponse(res.choices?.[0]?.message ?? {});
+        }
+      });
     }
 
     if (provider === 'nvidia') {
