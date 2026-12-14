@@ -57,6 +57,9 @@ describe('security-sensitive repository contracts', () => {
       'core:event:allow-listen',
       'core:event:allow-unlisten',
       'updater:default',
+      // The dashboard is a remote origin, so its own update commands are
+      // ACL-checked; the grant itself lives in src-tauri/permissions.
+      'allow-desktop-update',
     ]);
     expect(JSON.stringify(capability)).not.toMatch(/filesystem|shell|process|autostart/);
     expect(config.bundle.windows.webviewInstallMode.type).toBe('downloadBootstrapper');

@@ -1,0 +1,21 @@
+# App-level ACL for the in-app update prompt.
+#
+# The dashboard is served by the local sidecar over http://127.0.0.1:21526, so
+# Tauri classifies the window as a remote origin and ACL-checks the app's own
+# commands as well as plugin commands. Without an explicit grant the host
+# rejects every call with "Command <name> not allowed by ACL" in a release
+# build, which is what made the update prompt render while "Update now" and
+# "Later" both failed.
+#
+# Keep this list in step with the commands registered in src-tauri/src/lib.rs
+# and invoked from src/; tests/desktop-acl.test.ts fails when they drift.
+[[permission]]
+identifier = "allow-desktop-update"
+description = "Allows the dashboard to read update state, check for updates, snooze an offer, and install one."
+commands.allow = [
+  "update_status",
+  "check_updates_now",
+  "snooze_update",
+  "install_available_update",
+  "clear_update_open_request",
+]
