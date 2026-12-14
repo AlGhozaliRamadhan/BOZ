@@ -99,7 +99,7 @@ Configure BOZ from **Settings** in the desktop interface. Desktop settings use T
 Credentials entered through Settings are write-only: the WebView sends a replacement value to BOZ but cannot read saved values back. They are stored in the desktop profile and are never persisted in browser storage. Existing `~/.boz` or browser data is neither imported nor deleted.
 
 ```dotenv
-# openai | anthropic | groq | openrouter | github | nvidia | offline | custom
+# openai | anthropic | groq | openrouter | opencode | github | nvidia | offline | custom
 AI_PROVIDER=github
 
 # OpenAI
@@ -117,6 +117,15 @@ GROQ_AI_MODEL=openai/gpt-oss-120b
 # OpenRouter
 OPENROUTER_API_KEY=<openrouter-api-key>
 OPENROUTER_AI_MODEL=~openai/gpt-latest
+
+# OpenCode Console (free tier and paid models)
+OPENCODE_API_KEY=<opencode-api-key>
+OPENCODE_AI_MODEL=deepseek-v4.1-flash-free
+OPENCODE_AI_URL=https://opencode.ai/inference/openai/v1
+# Reached through a local router instead? Use its address and the `oc/`
+# namespace it publishes; no OpenCode key is needed in that case.
+# OPENCODE_AI_URL=http://127.0.0.1:20128/v1
+# OPENCODE_AI_MODEL=oc/deepseek-v4.1-flash-free
 
 # GitHub Models
 GITHUB_TOKEN=<github-token>
@@ -152,8 +161,11 @@ FRED_API_KEY=<api-key>
 | **Anthropic** | Official Claude models | `ANTHROPIC_API_KEY` |
 | **Groq** | High-speed open-model inference | `GROQ_API_KEY` |
 | **OpenRouter** | Multi-provider routing and model catalog | `OPENROUTER_API_KEY` |
+| **OpenCode** | OpenCode Console models, including the free tier | `OPENCODE_API_KEY` |
 | **Offline / Ollama** | Private local inference | No key by default |
 | **Custom** | OpenAI-compatible routers and gateways | Provider-dependent |
+
+OpenCode's free models are metered per conversation, so BOZ sends one `x-opencode-session` identity per chat and rotates it only after the gateway refuses it. `OPENCODE_AI_URL` may point at a loopback router (9router and similar) in front of the gateway; the session header is forwarded either way. A router namespaces the same models (`oc/deepseek-v4.1-flash-free`), so the model picker offers whichever dialect the configured endpoint publishes and the curated fallback list follows suit.
 
 Never commit `.env` files or API keys. They are excluded by the repository's `.gitignore`. Remote custom-provider endpoints must use HTTPS; explicit loopback endpoints remain available for local OpenAI-compatible routers.
 

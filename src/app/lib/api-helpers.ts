@@ -10,6 +10,8 @@ export const MAX_CHAT_MESSAGE_CHARS = 16_000;
 export const MAX_CHAT_HISTORY_MESSAGES = 20;
 export const MAX_CHAT_MODEL_CHARS = 256;
 export const MAX_CHAT_CONTINUE_CHARS = 24_000;
+/** A conversation id is opaque and client-generated; keep it short and flat. */
+export const MAX_CHAT_SESSION_ID_CHARS = 200;
 export const MAX_CHAT_INTERRUPTED_THOUGHTS = 20;
 export const MAX_CHAT_INTERRUPTED_TEXT_CHARS = 4_000;
 export const MAX_CHAT_TITLE_MESSAGES = 2;
@@ -106,6 +108,13 @@ export interface ChatRequestBody {
   /** Files the user attached to this turn. */
   attachments?: ChatAttachmentRef[];
   model?: string;
+  /**
+   * The client's conversation id. Providers that key a free-tier allowance by
+   * session need one identity per conversation, and the client already owns
+   * that identity; deriving it server-side from the transcript is only a
+   * fallback for callers that send none.
+   */
+  sessionId?: string;
   /** Unfinished answer text a Continue resumes instead of re-answering. */
   continueFrom?: string;
   /** Work a cut-off generation left behind, so this one continues it. */
@@ -179,6 +188,18 @@ export function validateChatRequestBody(body: unknown): ChatRequestBody {
     model = candidate.model.trim() || undefined;
   }
 
+  let sessionId: string | undefined;
+  if (candidate.sessionId !== undefined) {
+    if (
+      typeof candidate.sessionId !== 'string' ||
+      candidate.sessionId.length > MAX_CHAT_SESSION_ID_CHARS ||
+      /[\r\n\0]/.test(candidate.sessionId)
+    ) {
+      throw new InvalidRequestBodyError('Session id is invalid');
+    }
+    sessionId = candidate.sessionId.trim() || undefined;
+  }
+
   let continueFrom: string | undefined;
   if (candidate.continueFrom !== undefined) {
     if (
@@ -232,6 +253,7 @@ export function validateChatRequestBody(body: unknown): ChatRequestBody {
     history,
     attachments: attachments?.length ? attachments : undefined,
     model,
+    sessionId,
     continueFrom,
     interrupted,
   };

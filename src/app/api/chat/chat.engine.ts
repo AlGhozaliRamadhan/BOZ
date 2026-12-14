@@ -8,6 +8,7 @@
 // internal-only and never shown; the user sees one rendered answer.
 
 import { LLMAdapter, providerHonorsToolChoice } from '@/services/ai/llm.adapter';
+import { opencodeConversationKey } from '@/services/ai/opencode-session';
 import type { ReasoningEffort } from '@/services/ai/llm.adapter';
 import { config } from '@/config/config';
 import { log } from '@/utils/logger';
@@ -282,6 +283,13 @@ export class WebChatEngine {
   private subAgentCalls = 0;
   private deepScanCalls = 0;
   /**
+   * The conversation this generation belongs to, for providers that key a
+   * free-tier allowance by session (OpenCode). Reset by `run()`; a stable
+   * identity per conversation is the difference between a working free tier
+   * and a 429 on every turn.
+   */
+  private providerSession: string | undefined;
+  /**
    * Generation-wide retry ceiling, reset by `run()` alongside the other
    * per-request counters and shared by every retry site below, so a flapping
    * provider cannot multiply spend across the whole pipeline.
@@ -337,8 +345,16 @@ export class WebChatEngine {
     signal?: AbortSignal;
     onRetry?: () => void;
   }): LlmRetryController {
+    const policy = resolveLlmRetryPolicy({
+      maxRetries: options.maxRetries,
+      // OpenCode's free tier first answers a false "free usage limit", then
+      // serves the identical payload a couple of seconds later. The default
+      // 500 ms first wait spends both retries inside the window that is still
+      // refused, so this route starts at the interval that was measured to work.
+      ...(config.aiProvider === 'opencode' ? { initialDelayMs: 2_000 } : {}),
+    });
     return createLlmRetryController({
-      policy: resolveLlmRetryPolicy({ maxRetries: options.maxRetries }),
+      policy,
       budget: this.retryBudget,
       ...options.signal === undefined ? {} : { signal: options.signal },
       onScheduled: (notice) => {
@@ -408,6 +424,8 @@ export class WebChatEngine {
     effort?: ThoughtEffort;
     thinking?: boolean;
     model?: string;
+    /** The client's conversation id, used to keep one provider session per chat. */
+    sessionId?: string;
     signal?: AbortSignal;
     /** Unfinished answer text from a truncated generation, resumed in place. */
     continueFrom?: string;
@@ -448,6 +466,11 @@ export class WebChatEngine {
     const effort: ThoughtEffort = params.effort ?? 'Max';
     const thinkingEnabled = params.thinking !== false;
     const modelOverride = params.model?.trim() || undefined;
+    // One identity per conversation, as early as it is known. The client's own
+    // session id wins; the transcript-derived key is only for callers that send
+    // none, and it is stable across a conversation's turns.
+    this.providerSession = params.sessionId?.trim()
+      || opencodeConversationKey(message, history);
     this.llmCalls = 0;
     this.toolCalls = 0;
     this.subAgentCalls = 0;
@@ -1653,6 +1676,7 @@ export class WebChatEngine {
         temperature: 0.5,
         maxTokens:   2000,
         model,
+        providerSession: this.providerSession,
       });
       const cleaned = this.stripThinkingFull(report);
       return `[REPORT FROM ${agentName}]\n${cleaned || 'Sub-agent returned no usable report.'}`;
@@ -1853,6 +1877,7 @@ export class WebChatEngine {
       maxTokens: 8192,
       reasoningEffort,
       model,
+      providerSession: this.providerSession,
     })) {
       if (signal?.aborted) {
         throw new DOMException('Chat generation aborted', 'AbortError');
@@ -2411,6 +2436,7 @@ export class WebChatEngine {
           model,
           reasoningEffort: options.reasoningEffort,
           toolChoice: options.toolChoice,
+          providerSession: this.providerSession,
         });
       } catch (err: unknown) {
         if (!await retry.retryOrThrow(err)) throw err;
@@ -2470,6 +2496,7 @@ export class WebChatEngine {
       github: 'a GitHub token', nvidia: 'an NVIDIA API key',
       openai: 'an OpenAI API key', anthropic: 'an Anthropic API key',
       groq: 'a Groq API key', openrouter: 'an OpenRouter API key',
+      opencode: 'an OpenCode API key',
       offline: 'an Ollama endpoint', custom: 'a 9router model',
     };
     const hasCredential =
@@ -2479,6 +2506,7 @@ export class WebChatEngine {
       provider === 'anthropic' ? Boolean(config.anthropic.apiKey) :
       provider === 'groq' ? Boolean(config.groq.apiKey) :
       provider === 'openrouter' ? Boolean(config.openrouter.apiKey) :
+      provider === 'opencode' ? Boolean(config.opencode.apiKey) :
       provider === 'offline' ? Boolean(config.offline.endpoint) :
       Boolean(config.custom.model);
     if (!hasCredential) {

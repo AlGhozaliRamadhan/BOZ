@@ -30,12 +30,13 @@ const PROVIDER_LABEL: Record<string, string> = {
   anthropic: 'Anthropic',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+  opencode: 'OpenCode',
   offline: 'Offline',
   custom: '9router',
 };
 
 const PROVIDER_ORDER = [
-  'openai', 'anthropic', 'groq', 'openrouter', 'custom', 'nvidia', 'github', 'offline',
+  'openai', 'anthropic', 'groq', 'openrouter', 'opencode', 'custom', 'nvidia', 'github', 'offline',
 ] as const;
 
 // Module-level empty list: `settings?.availableModels || []` allocated a new

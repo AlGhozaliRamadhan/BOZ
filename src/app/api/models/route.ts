@@ -6,12 +6,13 @@ import { OPENAI_MODELS } from '@/config/openai.config';
 import { ANTHROPIC_MODELS } from '@/config/anthropic.config';
 import { GROQ_MODELS } from '@/config/groq.config';
 import { OPENROUTER_MODELS } from '@/config/openrouter.config';
+import { opencodeModelsFor } from '@/config/opencode.config';
 import { getProviderModelsCached } from '@/services/ai/provider-models.client';
 import { readCustomModels } from '@/services/settings/custom-models.service';
 import { log } from '@/utils/logger';
 
 const PROVIDERS: AIProvider[] = [
-  'github', 'offline', 'nvidia', 'custom', 'openai', 'anthropic', 'groq', 'openrouter',
+  'github', 'offline', 'nvidia', 'custom', 'openai', 'anthropic', 'groq', 'openrouter', 'opencode',
 ];
 
 function persistedCustomModels() {
@@ -28,6 +29,7 @@ async function curatedModels(provider: AIProvider): Promise<{ id: string; label:
     case 'anthropic': return ANTHROPIC_MODELS;
     case 'groq': return GROQ_MODELS;
     case 'openrouter': return OPENROUTER_MODELS;
+    case 'opencode': return opencodeModelsFor(config.opencode.endpoint);
     case 'custom': return persistedCustomModels();
     case 'offline': return [{ id: config.offline.model, label: config.offline.model }];
   }
@@ -42,6 +44,7 @@ function currentModelFor(provider: AIProvider): string {
     case 'anthropic': return config.anthropic.model;
     case 'groq': return config.groq.model;
     case 'openrouter': return config.openrouter.model;
+    case 'opencode': return config.opencode.model;
     case 'github': return config.github.model;
   }
 }

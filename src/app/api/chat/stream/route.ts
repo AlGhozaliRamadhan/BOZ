@@ -157,6 +157,7 @@ export async function POST(request: NextRequest) {
           effort,
           thinking,
           model: body.model,
+          sessionId: body.sessionId,
           signal: clientSignal,
           continueFrom: body.continueFrom,
           interrupted: body.interrupted,

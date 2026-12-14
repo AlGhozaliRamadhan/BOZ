@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { config } from '@/config/config';
 import { CUSTOM_DEFAULT_URL } from '@/config/custom.config';
+import { OPENCODE_ROUTER_MODEL_PREFIX, opencodeCatalogTimeout } from '@/config/opencode.config';
 import { fetchCustomProviderModels } from '@/services/ai/custom-provider.client';
+import { fetchProviderModelCatalog } from '@/services/ai/provider-models.client';
+import { isLocalAiEndpoint } from '@/shared/provider-detect';
 
 async function verifyOpenAiCompatibleProvider(
   endpoint: string,
@@ -69,6 +72,7 @@ export async function POST() {
     const hasAnthropic = !!config.anthropic.apiKey;
     const hasGroq = !!config.groq.apiKey;
     const hasOpenrouter = !!config.openrouter.apiKey;
+    const hasOpencode = !!config.opencode.apiKey;
 
     if (provider === 'nvidia' && !hasNvidia) {
       return NextResponse.json({
@@ -112,6 +116,12 @@ export async function POST() {
     if (provider === 'openrouter' && !hasOpenrouter) {
       return NextResponse.json({ success: false, message: 'No OpenRouter API key configured. Please save a key first.' });
     }
+    // A loopback `OPENCODE_AI_URL` fronts the gateway with a router that needs
+    // no key of its own, so the credential is only required for the endpoint
+    // that actually authenticates against OpenCode.
+    if (provider === 'opencode' && !hasOpencode && !isLocalAiEndpoint(config.opencode.endpoint)) {
+      return NextResponse.json({ success: false, message: 'No OpenCode API key configured. Please save a key first.' });
+    }
 
     if (provider === 'github') {
       await verifyOpenAiCompatibleProvider(config.github.endpoint, config.github.token, 'GitHub Models');
@@ -149,6 +159,32 @@ export async function POST() {
     if (provider === 'openrouter') {
       await verifyOpenAiCompatibleProvider(config.openrouter.endpoint, config.openrouter.apiKey, 'OpenRouter');
       return NextResponse.json({ success: true, message: 'OpenRouter credentials are valid.', latencyMs: Date.now() - start });
+    }
+
+    if (provider === 'opencode') {
+      // Same call the model picker makes, so a green test means the catalog it
+      // will show actually loads - and a 401 here means the key is wrong.
+      const endpoint = config.opencode.endpoint;
+      const loopback = isLocalAiEndpoint(endpoint);
+      const models = await fetchProviderModelCatalog({
+        endpoint,
+        apiKey: config.opencode.apiKey || undefined,
+        allowLoopback: loopback,
+        chatModelsOnly: true,
+        ...(loopback ? { preferModelIdPrefix: OPENCODE_ROUTER_MODEL_PREFIX } : {}),
+        timeoutMs: opencodeCatalogTimeout(endpoint),
+      });
+      if (models.length === 0) {
+        return NextResponse.json({
+          success: false,
+          message: 'OpenCode answered but listed no models. Check the endpoint URL.',
+        });
+      }
+      return NextResponse.json({
+        success: true,
+        message: `OpenCode gateway is reachable (${models.length} chat models).`,
+        latencyMs: Date.now() - start,
+      });
     }
 
     return NextResponse.json({

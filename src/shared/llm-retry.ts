@@ -315,8 +315,35 @@ export function normalizeLlmFailure(value: unknown): LlmFailure {
   });
 }
 
+/**
+ * The OpenCode gateway reports a refusal of its *free tier* in the vocabulary
+ * of an exhausted account: `FreeUsageLimitError`, "Free usage limit reached",
+ * "Free models work in OpenCode", "subscribe to OpenCode Go".
+ *
+ * Two measured facts make that verdict unsafe to trust as a quota:
+ *
+ *   - The same refusal arrives as HTTP 429 through one gateway and as HTTP 402
+ *     through another (9router wraps the upstream 429 inside a 402). This
+ *     module maps 402 to QUOTA, which is never retried, so a false wall ended
+ *     the turn outright.
+ *   - It is usually not a quota at all. Replaying the identical payload seconds
+ *     later is served, and a large first turn can spend a session's allowance
+ *     while a fresh session is admitted in the same minute.
+ *
+ * The gate is therefore classified as RATE_LIMIT (retryable) whatever status
+ * carries it. Callers that know about sessions drop the spent session id before
+ * the retry, which is what turns the refusal back into a working turn.
+ */
+export function isOpencodeGatewayRefusal(text: string): boolean {
+  return /FreeUsageLimitError|free usage limit|free models work in opencode|subscribe to opencode go/i.test(text);
+}
+
 /** Rank the evidence: explicit status, then provider hint, then message text. */
 function classifyLlmFailure(status: number | undefined, hint: string, message: string): LlmFailureCode {
+  // Before the status: a 402 that carries the OpenCode free-tier sentence is a
+  // session refusal wearing the wallet's clothes.
+  if (isOpencodeGatewayRefusal(`${hint} ${message}`)) return 'RATE_LIMIT';
+
   if (status !== undefined) {
     if (status === 401 || status === 403) return 'AUTH';
     if (status === 402) return 'QUOTA';

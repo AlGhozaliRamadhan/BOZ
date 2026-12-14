@@ -63,4 +63,22 @@ describe('resolveUnconfiguredProvider', () => {
     expect(resolveUnconfiguredProvider({ GITHUB_TOKEN: 'k' })).toBe('github');
     expect(resolveUnconfiguredProvider({ OFFLINE_AI_URL: 'http://localhost:11434' })).toBe('offline');
   });
+
+  it('detects OpenCode from its own key, ahead of the older cloud guesses', () => {
+    expect(resolveUnconfiguredProvider({ OPENCODE_API_KEY: 'k' })).toBe('opencode');
+    // A machine set up for OpenCode keeps it even when another key is left in
+    // the environment from an earlier experiment.
+    expect(resolveUnconfiguredProvider({
+      OPENCODE_API_KEY: 'k',
+      OPENAI_API_KEY: 'sk-leftover',
+      OPENROUTER_API_KEY: 'or-leftover',
+    })).toBe('opencode');
+  });
+
+  it('still prefers an explicit 9router configuration over an OpenCode key', () => {
+    expect(resolveUnconfiguredProvider({
+      CUSTOM_AI_URL: 'http://localhost:20128/v1',
+      OPENCODE_API_KEY: 'k',
+    })).toBe('custom');
+  });
 });

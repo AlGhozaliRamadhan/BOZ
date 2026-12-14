@@ -66,6 +66,29 @@ describe('parseModelCatalog', () => {
     expect(parseModelCatalog({ data: 'not-a-list' })).toEqual([]);
     expect(parseModelCatalog({})).toEqual([]);
   });
+
+  it('drops rows that declare a non-chat modality, keeping unknown types', () => {
+    // OpenCode publishes `type`; a chat picker must not offer an embedding or a
+    // transcription model as if it could answer a turn.
+    const catalog = {
+      data: [
+        { id: 'deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash Free', type: 'chat' },
+        { id: 'text-embedding-3-small', name: 'Embedding Small', type: 'embedding' },
+        { id: 'whisper-large-v3', type: 'transcription' },
+        { id: 'seedance-2.5', type: 'video' },
+        { id: 'future-modality', type: 'hologram' },
+        { id: 'bare-entry' },
+      ],
+    };
+    expect(parseModelCatalog(catalog, { chatModelsOnly: true }).map((model) => model.id)).toEqual([
+      'deepseek-v4.1-flash-free',
+      'future-modality',
+      'bare-entry',
+    ]);
+    // Without the opt-in, `type` is just vendor metadata and must not hide a
+    // model from a provider whose catalog reuses the field.
+    expect(parseModelCatalog(catalog).map((model) => model.id)).toContain('text-embedding-3-small');
+  });
 });
 
 describe('fetchProviderModelCatalog', () => {
@@ -115,6 +138,42 @@ describe('fetchProviderModelCatalog', () => {
       endpoint: 'https://openrouter.example/api/v1',
       resolveHost: fakeHostResolver,
     })).rejects.toThrow('HTTP 401');
+  });
+
+  it('keeps only the provider namespace when a router lists every upstream', async () => {
+    // A router answers `/models` with everything it can reach. Showing those
+    // foreign models in the OpenCode picker offers a turn that can never work.
+    const catalog = {
+      data: [
+        { id: 'oc/deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash Free' },
+        { id: 'gh/gpt-5', name: 'GPT-5 (GitHub)' },
+        { id: 'oc/big-pickle' },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(catalog), { status: 200 })));
+
+    const models = await fetchProviderModelCatalog({
+      endpoint: 'https://router.example/v1',
+      preferModelIdPrefix: 'oc/',
+      resolveHost: fakeHostResolver,
+    });
+
+    expect(models.map((model) => model.id)).toEqual(['oc/deepseek-v4.1-flash-free', 'oc/big-pickle']);
+  });
+
+  it('keeps the whole catalog when the namespace is absent', async () => {
+    // A gateway that serves the same provider unprefixed must not turn into an
+    // empty picker just because the prefix was expected.
+    const catalog = { data: [{ id: 'deepseek-v4.1-flash-free' }, { id: 'big-pickle' }] };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(catalog), { status: 200 })));
+
+    const models = await fetchProviderModelCatalog({
+      endpoint: 'https://router.example/v1',
+      preferModelIdPrefix: 'oc/',
+      resolveHost: fakeHostResolver,
+    });
+
+    expect(models.map((model) => model.id)).toEqual(['deepseek-v4.1-flash-free', 'big-pickle']);
   });
 });
 

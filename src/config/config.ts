@@ -6,6 +6,7 @@ import { openaiConfig } from './openai.config.js';
 import { anthropicConfig } from './anthropic.config.js';
 import { groqConfig } from './groq.config.js';
 import { openrouterConfig } from './openrouter.config.js';
+import { opencodeConfig } from './opencode.config.js';
 import { resolveSymbol } from '../shared/market-constants.js';
 import { resolveUnconfiguredProvider, type ProviderId } from '../shared/provider-detect.js';
 
@@ -27,6 +28,7 @@ const normalizeProvider = (value: string | undefined): AIProvider => {
   if (v === 'anthropic') return 'anthropic';
   if (v === 'groq') return 'groq';
   if (v === 'openrouter') return 'openrouter';
+  if (v === 'opencode' || v === 'zen' || v === 'opencode-zen') return 'opencode';
   if (v === 'github') return 'github';
   return detectProvider();
 };
@@ -63,6 +65,9 @@ const applyProvider = (provider: AIProvider) => {
   } else if (provider === 'openrouter') {
     activeState.aiEndpoint = openrouterConfig.endpoint;
     activeState.aiModel    = openrouterConfig.model;
+  } else if (provider === 'opencode') {
+    activeState.aiEndpoint = opencodeConfig.endpoint;
+    activeState.aiModel    = opencodeConfig.model;
   } else {
     activeState.aiEndpoint = githubConfig.endpoint;
     activeState.aiModel    = githubConfig.model;
@@ -80,6 +85,7 @@ export const config = {
   anthropic: anthropicConfig,
   groq: groqConfig,
   openrouter: openrouterConfig,
+  opencode: opencodeConfig,
 
   get ticker() { return activeState.ticker; },
   get aiProvider() { return activeState.aiProvider; },
@@ -119,6 +125,8 @@ export const config = {
       groqConfig.model = model;
     } else if (provider === 'openrouter') {
       openrouterConfig.model = model;
+    } else if (provider === 'opencode') {
+      opencodeConfig.model = model;
     } else {
       githubConfig.model = model;
     }
