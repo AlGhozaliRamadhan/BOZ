@@ -58,7 +58,7 @@
     "yahoo-finance2": "^4.0.6"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.5",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/react": "19.3.4",
     "@vitest/coverage-v8": "^5.1.2",
