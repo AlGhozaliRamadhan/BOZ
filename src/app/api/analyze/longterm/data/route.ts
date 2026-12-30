@@ -9,6 +9,7 @@ import { ChartAnalyzer } from '@/analyzers/chart.analyzer';
 import { resolveSymbol } from '@/shared/market-constants';
 import { parseFxSymbol } from '@/shared/fx';
 import { sanitizeFxCandles } from '@/services/market/fx.service';
+import { FundamentalsService } from '@/services/market/fundamentals.service';
 
 const findSuggestions = async (t: string) => {
   try {
@@ -79,11 +80,13 @@ export async function POST(request: NextRequest) {
     const macroService = new MacroService();
     const sentimentService = new SentimentService();
     const chartAnalyzer = new ChartAnalyzer();
+    const fundamentalsService = new FundamentalsService();
 
-    const [macro, sentiment, chartPatterns] = await Promise.all([
+    const [macro, sentiment, chartPatterns, fundamentals] = await Promise.all([
       macroService.getMacroContext(symbol),
       sentimentService.fetchCrowdSentiment(symbol),
       Promise.resolve(chartAnalyzer.analyzeChartPatterns(candles)),
+      fundamentalsService.getFundamentals(symbol).catch(() => null),
     ]);
 
     // Build long-term market data from last candle
@@ -123,6 +126,7 @@ export async function POST(request: NextRequest) {
       macro,
       sentiment,
       chartPatterns,
+      fundamentals,
     });
   } catch (err: unknown) {
     const bodyError = requestBodyErrorResponse(err);

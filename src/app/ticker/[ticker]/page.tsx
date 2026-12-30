@@ -11,6 +11,15 @@ import FxDeskPanel, { type FxDeskContext } from '@/app/components/ui/FxDeskPanel
 import { recordRecentTicker } from '@/shared/discover';
 import { SYMBOL_MARKET_LABEL, type SymbolMarket } from '@/shared/symbol-search';
 import { formatFxPips, formatMinutes, fxMarketStatus, parseFxSymbol } from '@/shared/fx';
+import {
+  formatFundamentalFraction,
+  formatFundamentalMoney,
+  formatFundamentalPercentValue,
+  formatFundamentalPrice,
+  formatFundamentalRatio,
+  formatFundamentalsAsOf,
+  type FundamentalsSnapshot,
+} from '@/shared/fundamentals';
 import { useLoadMoreOnScroll, useSymbolSearch } from '@/app/lib/hooks';
 import styles from './TickerPage.module.css';
 
@@ -300,6 +309,7 @@ export default function DashboardPage() {
   const [sentiment, setSentiment] = useState<SentimentData | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisData | null>(null);
   const [news, setNews] = useState<NewsData | null>(null);
+  const [fundamentals, setFundamentals] = useState<FundamentalsSnapshot | null>(null);
   const [fxContext, setFxContext] = useState<FxDeskContext | null>(null);
   const [briefingData, setBriefingData] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -317,12 +327,18 @@ export default function DashboardPage() {
       setBriefingData(null);
     }
     try {
-      const res = await fetch(`/api/market/analysis?ticker=${encodeURIComponent(t)}`);
+      const [res, fundamentalsRes] = await Promise.all([
+        fetch(`/api/market/analysis?ticker=${encodeURIComponent(t)}`),
+        fetch(`/api/market/fundamentals?ticker=${encodeURIComponent(t)}`).catch(() => null),
+      ]);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Failed to analyze ${t}`);
       }
       const payload = await res.json();
+      const fundamentalsPayload = fundamentalsRes?.ok
+        ? await fundamentalsRes.json().catch(() => null)
+        : null;
       const rawQuote = payload.quote || {};
       const rawMacro = payload.macro || {};
       const rawSentiment = payload.sentiment || {};
@@ -405,6 +421,7 @@ export default function DashboardPage() {
       setSentiment(sentimentData);
       setAnalysis(payload.analysis || null);
       setNews(payload.news || null);
+      setFundamentals(fundamentalsPayload || null);
       setFxContext(payload.fx || null);
       setBriefingData(payload);
       setAsOf(payload.timestamp ? new Date(payload.timestamp) : null);
@@ -792,6 +809,77 @@ export default function DashboardPage() {
 
             {/* 2. Technical Indicators Board (Full Width Strip) */}
             <TechnicalStrip ticker={quote?.ticker || 'AAPL'} />
+
+            {/* Fundamentals (observed vs missing, source-attributed) */}
+            <section className={styles['ticker-intel__section']} aria-label="Fundamentals">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                <span style={{ color: '#ffffff', fontSize: '11px', fontWeight: 700, letterSpacing: '0.08em' }}>FUNDAMENTALS</span>
+                <span style={{ color: '#555564', fontSize: '9px', letterSpacing: '0.05em' }}>
+                  {fundamentals
+                    ? `${fundamentals.source.toUpperCase()} · ${fundamentals.status.toUpperCase()} · ${formatFundamentalsAsOf(fundamentals.asOf)}`
+                    : 'UNAVAILABLE'}
+                </span>
+              </div>
+              {fundamentals && fundamentals.status !== 'unavailable' ? (
+                <>
+                  {(fundamentals.profile.sector || fundamentals.profile.industry || fundamentals.profile.country || fundamentals.profile.employees != null) && (
+                    <div style={{ color: '#888899', fontSize: '10px', marginBottom: '12px', lineHeight: 1.5 }}>
+                      {[fundamentals.profile.sector, fundamentals.profile.industry, fundamentals.profile.country].filter(Boolean).join(' · ')}
+                      {fundamentals.profile.employees != null ? ` · ${fundamentals.profile.employees.toLocaleString()} employees` : ''}
+                    </div>
+                  )}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' }}>
+                    {([
+                      ['MARKET CAP', formatFundamentalMoney(fundamentals.valuation.marketCap, fundamentals.currency)],
+                      ['TRAILING P/E', formatFundamentalRatio(fundamentals.valuation.trailingPE)],
+                      ['FORWARD P/E', formatFundamentalRatio(fundamentals.valuation.forwardPE)],
+                      ['PRICE / BOOK', formatFundamentalRatio(fundamentals.valuation.priceToBook)],
+                      ['PEG RATIO', formatFundamentalRatio(fundamentals.valuation.pegRatio)],
+                      ['EV / EBITDA', formatFundamentalRatio(fundamentals.valuation.evToEbitda)],
+                      ['PRICE / SALES', formatFundamentalRatio(fundamentals.valuation.priceToSales)],
+                      ['GROSS MARGIN', formatFundamentalFraction(fundamentals.profitability.grossMargin)],
+                      ['OPERATING MARGIN', formatFundamentalFraction(fundamentals.profitability.operatingMargin)],
+                      ['PROFIT MARGIN', formatFundamentalFraction(fundamentals.profitability.profitMargin)],
+                      ['RETURN ON EQUITY', formatFundamentalFraction(fundamentals.profitability.returnOnEquity)],
+                      ['RETURN ON ASSETS', formatFundamentalFraction(fundamentals.profitability.returnOnAssets)],
+                      ['REVENUE GROWTH', formatFundamentalFraction(fundamentals.growth.revenueGrowth)],
+                      ['EARNINGS GROWTH', formatFundamentalFraction(fundamentals.growth.earningsGrowth)],
+                      ['TOTAL CASH', formatFundamentalMoney(fundamentals.balanceSheet.totalCash, fundamentals.currency)],
+                      ['TOTAL DEBT', formatFundamentalMoney(fundamentals.balanceSheet.totalDebt, fundamentals.currency)],
+                      ['DEBT / EQUITY', formatFundamentalPercentValue(fundamentals.balanceSheet.debtToEquity)],
+                      ['CURRENT RATIO', formatFundamentalRatio(fundamentals.balanceSheet.currentRatio)],
+                      ['FREE CASH FLOW', formatFundamentalMoney(fundamentals.balanceSheet.freeCashflow, fundamentals.currency)],
+                      ['NEXT EARNINGS', fundamentals.earnings.nextEarningsDate ? `${fundamentals.earnings.nextEarningsDate}${fundamentals.earnings.earningsDateEstimate ? ' (est)' : ''}` : null],
+                      ['TRAILING EPS', formatFundamentalPrice(fundamentals.earnings.trailingEps, fundamentals.currency)],
+                      ['DIVIDEND YIELD', formatFundamentalFraction(fundamentals.earnings.dividendYield)],
+                      ['BETA', formatFundamentalRatio(fundamentals.earnings.beta)],
+                      ['MEAN TARGET', formatFundamentalPrice(fundamentals.analyst.targetMean, fundamentals.currency)],
+                      ['RECOMMENDATION', fundamentals.analyst.recommendationKey
+                        ? `${fundamentals.analyst.recommendationKey}${fundamentals.analyst.recommendationMean != null ? ` (${fundamentals.analyst.recommendationMean.toFixed(2)})` : ''}`
+                        : null],
+                      ['ANALYSTS', fundamentals.analyst.numberOfAnalysts != null ? String(fundamentals.analyst.numberOfAnalysts) : null],
+                    ] as Array<[string, string | null]>).map(([label, value]) => (
+                      <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingBottom: '6px', borderBottom: '1px solid var(--border-glass)' }}>
+                        <span style={{ color: '#555564', fontSize: '9px', fontWeight: 700, letterSpacing: '0.06em' }}>{label}</span>
+                        <span style={{ color: value == null ? '#555564' : '#ffffff', fontSize: '12px', fontWeight: 700 }}>{value ?? '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {fundamentals.missing.length > 0 && (
+                    <div style={{ marginTop: '12px', color: '#555564', fontSize: '9px', lineHeight: 1.5 }}>
+                      MISSING FROM SOURCE (NOT ESTIMATED): {fundamentals.missing.join(', ')}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div style={{ color: '#888899', fontSize: '10px', lineHeight: 1.6 }}>
+                  {fundamentals?.notes?.length
+                    ? fundamentals.notes.join(' ')
+                    : 'Fundamentals unavailable for this instrument. Missing fields are not estimated.'}
+                  {fundamentals?.providerError ? ` Provider error: ${fundamentals.providerError}` : ''}
+                </div>
+              )}
+            </section>
 
             {/* Verdict, plan, and signals share a simple editorial grid. */}
             <div className={`${styles['ticker-intel']} ${styles['ticker-intel--three']}`}>

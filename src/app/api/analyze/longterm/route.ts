@@ -9,23 +9,10 @@ import { ChartAnalyzer } from '@/analyzers/chart.analyzer';
 import { AIService } from '@/services/ai/ai.service';
 import { buildPotentialLevels } from '@/shared/trade-levels';
 import { resolveSymbol } from '@/shared/market-constants';
-import { parseFxSymbol, type FxPair } from '@/shared/fx';
+import { parseFxSymbol } from '@/shared/fx';
 import { sanitizeFxCandles } from '@/services/market/fx.service';
-import { formatCrowdSignalEvidence } from '@/shared/evidence-attribution';
-import { buildStocktwitsPulse } from '@/shared/crowd-pulse';
-
-function formatStocktwitsPulseShort(stocktwits: any): string {
-  if (!stocktwits) return 'N/A';
-  const pulse = buildStocktwitsPulse({
-    bullish: stocktwits.bullish ?? null,
-    bearish: stocktwits.bearish ?? null,
-    total_with_sentiment: stocktwits.total_with_sentiment ?? null,
-    total_messages: stocktwits.total_messages ?? null,
-    bull_ratio: stocktwits.bull_ratio,
-  });
-  if (pulse.bullRatio == null || pulse.labelled <= 0) return 'no audited read';
-  return `${pulse.bullRatio.toFixed(0)}% bullish of ${pulse.labelled} labelled (confidence ${pulse.confidence})`;
-}
+import { FundamentalsService } from '@/services/market/fundamentals.service';
+import { buildLongtermPrompt } from '@/shared/longterm-prompt';
 
 export async function POST(request: NextRequest) {
   try {
@@ -62,11 +49,13 @@ export async function POST(request: NextRequest) {
     const macroService = new MacroService();
     const sentimentService = new SentimentService();
     const chartAnalyzer = new ChartAnalyzer();
+    const fundamentalsService = new FundamentalsService();
 
-    const [macro, sentiment, chartPatterns] = await Promise.all([
+    const [macro, sentiment, chartPatterns, fundamentals] = await Promise.all([
       macroService.getMacroContext(symbol),
       sentimentService.fetchCrowdSentiment(symbol),
       Promise.resolve(chartAnalyzer.analyzeChartPatterns(candles)),
+      fundamentalsService.getFundamentals(symbol).catch(() => null),
     ]);
 
     // Build long-term market data from last candle
@@ -102,7 +91,7 @@ export async function POST(request: NextRequest) {
     const aiService = new AIService();
     const prompt = buildLongtermPrompt(symbol, last, pair, macro, sentiment, chartPatterns, {
       high52w, low52w, from52wHigh, from52wLow,
-    });
+    }, fundamentals);
     const verdict = await aiService.analyze(prompt);
 
     // Legacy levels (fixed-percentage math). Canonical math is risk_calc
@@ -130,6 +119,7 @@ export async function POST(request: NextRequest) {
       macro,
       sentiment,
       chartPatterns,
+      fundamentals,
       tradeLevels,
     });
   } catch (err: unknown) {
@@ -138,66 +128,6 @@ export async function POST(request: NextRequest) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
     return errorResponse(msg);
   }
-}
-
-// ── Build long-term analysis prompt ──────────────────────────────────────────
-
-function buildLongtermPrompt(
-  ticker: string,
-  last: any,
-  pair: FxPair | null,
-  macro: any,
-  sentiment: any,
-  chartPatterns: any,
-  context52w: { high52w: number; low52w: number; from52wHigh: number; from52wLow: number },
-): string {
-  const fmt = (v: number | null | undefined, decimals = 2) =>
-    v != null ? v.toFixed(decimals) : 'N/A';
-  // A pair is a rate: own precision, no dollar sign, and no volume story.
-  const px = (v: number | null | undefined, decimals = pair ? pair.precision : 2) =>
-    v != null ? v.toFixed(decimals) : 'N/A';
-  const unit = pair ? '' : '$';
-  const flowLine = pair
-    ? 'Institutional Flow & Volatility: OBV Trend: not applicable | Volume Ratio: not reported for FX'
-    : `Institutional Flow & Volatility: OBV Trend: ${last.OBV_Trend ? 'Accumulation' : 'Distribution'} | Volume Ratio: ${fmt(last.Volume_Ratio)}x`;
-
-  return `Analyze ${ticker}${pair ? ` (${pair.pair})` : ''} for long-term positioning (3-12 month investment horizon).
-
-Current Price: ${unit}${px(last.close)}
-RSI(14): ${fmt(last.RSI, 1)}
-MACD: ${fmt(last.MACD, 4)} / Signal: ${fmt(last.MACD_Signal, 4)}
-SMA20: ${unit}${px(last.SMA_20)} | SMA50: ${unit}${px(last.SMA_50)} | SMA200: ${unit}${px(last.SMA_200)}
-ATR: ${unit}${px(last.ATR)} (${fmt(last.ATR_Percent)}%)
-BB Width: ${fmt(last.BB_Width)}
-${flowLine}
-
-52-Week Context:
-- 52w High: ${unit}${px(context52w.high52w)} (${fmt(context52w.from52wHigh, 1)}% away)
-- 52w Low: ${unit}${px(context52w.low52w)} (+${fmt(context52w.from52wLow, 1)}% above)
-
-Macro Context:
-- Market Regime: ${macro.market_regime}
-- Risk Sentiment: ${macro.risk_sentiment}
-- SPY Correlation: ${macro.sp500_correlation}
-- VIX: ${macro.vix_level ?? 'N/A'}
-- 10Y Treasury Yield: ${macro.tnx_yield != null ? macro.tnx_yield.toFixed(2) + '%' : 'N/A'}
-
-Sentiment:
-- Fear & Greed: ${sentiment.fear_greed?.value ?? 'N/A'} (${sentiment.fear_greed?.label ?? 'N/A'})
-- StockTwits Bull Ratio: ${formatStocktwitsPulseShort(sentiment.stocktwits_data)}
-- Crowd evidence: ${formatCrowdSignalEvidence(sentiment) || 'No source-attributed crowd signal was available.'}
-
-Chart Patterns (Daily): ${chartPatterns.patterns.join(', ')}
-Candle Pattern: ${chartPatterns.candle_patterns.summary_text}
-Fibonacci Position: ${chartPatterns.fibonacci_position}
-Support: ${unit}${px(chartPatterns.nearest_support)}
-Resistance: ${unit}${px(chartPatterns.nearest_resistance)}
-
-Focus on: ${pair
-    ? `rate differentials, central-bank path, carry and the macro cycle for ${pair.pair}; a pair is a rate quoted to ${pair.precision} decimals with a pip of ${pair.pipSize} ${pair.quote}. State risk in pips, not dollars.`
-    : 'secular trends, institutional accumulation/distribution, macro cycle positioning, and multi-month risk/reward setups.'} Do not invent price targets: state missing inputs as missing, and if there is no clean setup say so with what you would need to see.${pair ? `
-
-Never imply execution — BOZ is research only.` : ''}`;
 }
 
 

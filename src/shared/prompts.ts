@@ -353,6 +353,7 @@ FX CONTRACTS:
 
 CONTRACTS (legacy prompt path — canonical math lives in risk_calc):
 - TARGET/STOP numbers must trace to deterministic tool output. Missing data is stated as missing, never estimated.
+- Company fundamentals (valuation, margins, growth, debt, cash flow, earnings dates, analyst targets) must come only from the provided fundamentals block; fields marked missing/unavailable are named missing, never invented.
 - If searches return nothing usable, say fundamentals are inconclusive and lower conviction. Do not force a view.
 `;
 }
