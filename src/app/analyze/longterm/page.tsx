@@ -4,6 +4,15 @@ import { useState, useEffect } from 'react';
 import { ThoughtAccordion } from '@/app/components/ui/ThoughtAccordion';
 import { buildStocktwitsPulse } from '@/shared/crowd-pulse';
 import { parseFxSymbol } from '@/shared/fx';
+import {
+  formatFundamentalFraction,
+  formatFundamentalMoney,
+  formatFundamentalPercentValue,
+  formatFundamentalPrice,
+  formatFundamentalRatio,
+  formatFundamentalsAsOf,
+  type FundamentalsSnapshot,
+} from '@/shared/fundamentals';
 import SkeletonLoader from '@/app/components/ui/SkeletonLoader';
 import ExternalAiBriefButton from '@/app/components/ui/ExternalAiBriefButton';
 import styles from '../../components/ui/TradeLevels.module.css';
@@ -76,9 +85,20 @@ export default function LongtermAnalysisPage() {
   const sent = result?.sentiment;
   const cp = result?.chartPatterns;
   const tl = result?.tradeLevels;
+  const fundamentals = result?.fundamentals as FundamentalsSnapshot | null | undefined;
 
   const fmt = (v: number | null | undefined, d = 2) =>
     v != null ? v.toFixed(d) : '—';
+  const fMoney = (v: number | null | undefined) =>
+    formatFundamentalMoney(v, fundamentals?.currency) ?? '—';
+  const fPrice = (v: number | null | undefined) =>
+    formatFundamentalPrice(v, fundamentals?.currency) ?? '—';
+  const fRatio = (v: number | null | undefined) =>
+    formatFundamentalRatio(v) ?? '—';
+  const fPct = (v: number | null | undefined) =>
+    formatFundamentalFraction(v) ?? '—';
+  const fDebtEquity = (v: number | null | undefined) =>
+    formatFundamentalPercentValue(v) ?? '—';
   // A pair is a rate: own precision, no dollar sign, and no volume rows.
   const fx = parseFxSymbol(result?.ticker ?? ticker);
   const unit = fx ? '' : '$';
@@ -242,6 +262,123 @@ export default function LongtermAnalysisPage() {
               </div>
             </div>
           )}
+
+          {/* Fundamentals (observed vs missing) */}
+          <div className="glass-card">
+            <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
+              <span className="card-title">Fundamentals</span>
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                {fundamentals?.source ?? 'unavailable'} · {fundamentals?.status ?? 'unavailable'} · as of {formatFundamentalsAsOf(fundamentals?.asOf)}
+              </span>
+            </div>
+            {fundamentals && fundamentals.status !== 'unavailable' ? (
+              <>
+                {(fundamentals.profile.name || fundamentals.profile.sector || fundamentals.profile.industry || fundamentals.profile.summary) && (
+                  <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                    {fundamentals.profile.name && <strong>{fundamentals.profile.name}</strong>}
+                    {[fundamentals.profile.sector, fundamentals.profile.industry, fundamentals.profile.country].filter(Boolean).length > 0 && (
+                      <span>
+                        {fundamentals.profile.name ? ' — ' : ''}
+                        {[fundamentals.profile.sector, fundamentals.profile.industry, fundamentals.profile.country].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                    {fundamentals.profile.employees != null && (
+                      <span> · {fundamentals.profile.employees.toLocaleString()} employees</span>
+                    )}
+                    {fundamentals.profile.summary && (
+                      <p style={{ marginTop: 'var(--space-2)', color: 'var(--text-muted)', lineHeight: 1.5 }}>{fundamentals.profile.summary}</p>
+                    )}
+                  </div>
+                )}
+                <div className="grid-2 gap-4">
+                  <table className="data-table">
+                    <thead><tr><th>Valuation</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Market Cap</td><td>{fMoney(fundamentals.valuation.marketCap)}</td></tr>
+                      <tr><td>Trailing P/E</td><td>{fRatio(fundamentals.valuation.trailingPE)}</td></tr>
+                      <tr><td>Forward P/E</td><td>{fRatio(fundamentals.valuation.forwardPE)}</td></tr>
+                      <tr><td>Price / Book</td><td>{fRatio(fundamentals.valuation.priceToBook)}</td></tr>
+                      <tr><td>PEG Ratio</td><td>{fRatio(fundamentals.valuation.pegRatio)}</td></tr>
+                      <tr><td>Enterprise Value</td><td>{fMoney(fundamentals.valuation.enterpriseValue)}</td></tr>
+                      <tr><td>Price / Sales</td><td>{fRatio(fundamentals.valuation.priceToSales)}</td></tr>
+                      <tr><td>EV / EBITDA</td><td>{fRatio(fundamentals.valuation.evToEbitda)}</td></tr>
+                    </tbody>
+                  </table>
+                  <table className="data-table">
+                    <thead><tr><th>Profitability</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Gross Margin</td><td>{fPct(fundamentals.profitability.grossMargin)}</td></tr>
+                      <tr><td>Operating Margin</td><td>{fPct(fundamentals.profitability.operatingMargin)}</td></tr>
+                      <tr><td>Profit Margin</td><td>{fPct(fundamentals.profitability.profitMargin)}</td></tr>
+                      <tr><td>EBITDA Margin</td><td>{fPct(fundamentals.profitability.ebitdaMargin)}</td></tr>
+                      <tr><td>Return on Equity</td><td>{fPct(fundamentals.profitability.returnOnEquity)}</td></tr>
+                      <tr><td>Return on Assets</td><td>{fPct(fundamentals.profitability.returnOnAssets)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div className="grid-2 gap-4" style={{ marginTop: 'var(--space-4)' }}>
+                  <table className="data-table">
+                    <thead><tr><th>Growth &amp; Cash Flow</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Revenue Growth</td><td>{fPct(fundamentals.growth.revenueGrowth)}</td></tr>
+                      <tr><td>Earnings Growth</td><td>{fPct(fundamentals.growth.earningsGrowth)}</td></tr>
+                      <tr><td>Quarterly Earnings Growth</td><td>{fPct(fundamentals.growth.earningsQuarterlyGrowth)}</td></tr>
+                      <tr><td>Operating Cash Flow</td><td>{fMoney(fundamentals.balanceSheet.operatingCashflow)}</td></tr>
+                      <tr><td>Free Cash Flow</td><td>{fMoney(fundamentals.balanceSheet.freeCashflow)}</td></tr>
+                    </tbody>
+                  </table>
+                  <table className="data-table">
+                    <thead><tr><th>Balance Sheet</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Total Cash</td><td>{fMoney(fundamentals.balanceSheet.totalCash)}</td></tr>
+                      <tr><td>Total Debt</td><td>{fMoney(fundamentals.balanceSheet.totalDebt)}</td></tr>
+                      <tr><td>Debt / Equity</td><td>{fDebtEquity(fundamentals.balanceSheet.debtToEquity)}</td></tr>
+                      <tr><td>Current Ratio</td><td>{fRatio(fundamentals.balanceSheet.currentRatio)}</td></tr>
+                      <tr><td>Quick Ratio</td><td>{fRatio(fundamentals.balanceSheet.quickRatio)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div className="grid-2 gap-4" style={{ marginTop: 'var(--space-4)' }}>
+                  <table className="data-table">
+                    <thead><tr><th>Earnings &amp; Market</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Next Earnings Date</td><td>{fundamentals.earnings.nextEarningsDate ?? '—'}{fundamentals.earnings.earningsDateEstimate ? ' (estimate)' : ''}</td></tr>
+                      <tr><td>Trailing EPS</td><td>{fPrice(fundamentals.earnings.trailingEps)}</td></tr>
+                      <tr><td>Forward EPS</td><td>{fPrice(fundamentals.earnings.forwardEps)}</td></tr>
+                      <tr><td>Dividend Yield</td><td>{fPct(fundamentals.earnings.dividendYield)}</td></tr>
+                      <tr><td>Beta</td><td>{fRatio(fundamentals.earnings.beta)}</td></tr>
+                    </tbody>
+                  </table>
+                  <table className="data-table">
+                    <thead><tr><th>Analyst Targets</th><th>Value</th></tr></thead>
+                    <tbody>
+                      <tr><td>Mean Target</td><td>{fPrice(fundamentals.analyst.targetMean)}</td></tr>
+                      <tr><td>Median Target</td><td>{fPrice(fundamentals.analyst.targetMedian)}</td></tr>
+                      <tr><td>High / Low Target</td><td>{fPrice(fundamentals.analyst.targetHigh)} / {fPrice(fundamentals.analyst.targetLow)}</td></tr>
+                      <tr><td>Recommendation</td><td>{fundamentals.analyst.recommendationKey ?? '—'}{fundamentals.analyst.recommendationMean != null ? ` (${fundamentals.analyst.recommendationMean.toFixed(2)})` : ''}</td></tr>
+                      <tr><td>Analyst Coverage</td><td>{fundamentals.analyst.numberOfAnalysts != null ? `${fundamentals.analyst.numberOfAnalysts} analysts` : '—'}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                {fundamentals.missing.length > 0 && (
+                  <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    Missing from source (not estimated): {fundamentals.missing.join(', ')}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="empty-state" style={{ padding: 'var(--space-4)' }}>
+                <p className="empty-state-text">
+                  {fundamentals?.notes?.length
+                    ? fundamentals.notes.join(' ')
+                    : 'Fundamentals unavailable for this instrument. Missing fields are not estimated.'}
+                </p>
+                {fundamentals?.providerError && (
+                  <p className="empty-state-text">Provider error: {fundamentals.providerError}</p>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="grid-2 gap-4">
             <div className="glass-card">

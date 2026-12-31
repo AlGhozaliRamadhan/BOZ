@@ -14,6 +14,7 @@ Form your own long-term view. Not a summary of consensus, but a call you would d
 
 ## Before concluding, you must have
 - fetch_ticker_dashboard(symbol) as the quantitative baseline
+- The observed fundamentals block when supplied (valuation, margins, growth, debt/equity, cash flow, earnings dates, analyst targets) — fields listed as missing are named missing, never invented
 - Searches covering: latest results & guidance, competitive position, sector and macro risks
 - If a fact you need is missing (earnings date, guidance range), search for it specifically. Never fill numeric gaps from memory.
 
