@@ -6,6 +6,7 @@ import styles from './ticker/[ticker]/TickerPage.module.css';
 import db from './page.module.css';
 import { MiniCalendarWidget } from '@/app/components/layout/MarketStatusStrip';
 import { WatchlistAlerts } from '@/app/components/layout/WatchlistAlerts';
+import { LiveMarketWire } from './_dashboard/LiveMarketWire';
 import AreaChart from '@/app/components/ui/AreaChart';
 import { findBigMovers, loadRecentTickers } from '@/shared/discover';
 import { formatFxRate, fxDisplaySymbol, parseFxSymbol } from '@/shared/fx';
@@ -121,7 +122,7 @@ export default function HomePage() {
   const [groups, setGroups] = useState<WatchlistGroups>({});
   const [folders, setFolders] = useState<string[]>([]);
   const [groupFilter, setGroupFilter] = useState<string | null>(null); // null = ALL
-  const [groupPicker, setGroupPicker] = useState<string | null>(null); // ticker | 'composer'
+  const [groupPicker, setGroupPicker] = useState<string | null>(null); // '__composer__' | '__manage__' | `row:${ticker}`
   const [pendingFolderName, setPendingFolderName] = useState('');
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -179,21 +180,23 @@ export default function HomePage() {
     window.dispatchEvent(new Event(GROUPS_EVENT));
   };
 
-  const setTickerGroup = (ticker: string, name: string) => {
+  const setTickerGroup = (ticker: string, name: string, closePicker = true) => {
     try {
       persistGroups(assignWatchlistGroup(readGroups(), ticker, name));
     } catch {
       // localStorage unavailable — still update the visible state.
       setGroups(assignWatchlistGroup(groups, ticker, name));
     }
-    setGroupPicker(null);
-    setPendingFolderName('');
+    if (closePicker) {
+      setGroupPicker(null);
+      setPendingFolderName('');
+    }
   };
 
-  // One dropdown open at a time. The composer creates a REAL folder — it lands
-  // next to ALL even before any ticker is assigned. The row composer also
-  // materializes a typed name before assigning, so the chip exists everywhere.
-  const commitPendingFolder = (mode: 'composer' | 'row') => {
+  // One dropdown/composer open at a time. The inline composer creates a REAL
+  // folder directly on the bar; the row composer materializes a typed name
+  // before assigning so the tab exists everywhere.
+  const commitPendingFolder = (mode: 'composer' | 'row', rowTicker?: string) => {
     const name = normalizeGroupName(pendingFolderName);
     if (!name) return;
     const created = createFolder(folders, name);
@@ -202,11 +205,11 @@ export default function HomePage() {
       setGroupFilter(name); // jump onto the fresh (or existing) folder
       setGroupPicker(null);
       setPendingFolderName('');
-    } else if (groupPicker) {
+    } else if (rowTicker) {
       const exists = created.created || created.folders.includes(name);
       if (exists) {
         persistFolders(created.folders);
-        setTickerGroup(groupPicker, name);
+        setTickerGroup(rowTicker, name);
       }
       // A cap-blocked fresh name is refused silently: the dropdown stays open.
     }
@@ -450,141 +453,216 @@ export default function HomePage() {
         </div>
       </div>
 
+      {/* Middle row: Watchlist on the left and separate Live Market Wire on the right. */}
+      <div className={db['dash-split']}>
       {/* Watchlist summary */}
-      <section className={styles['home-watchlist']} style={{ marginTop: 0, maxWidth: 'none' }} aria-label="Watchlist summary">
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px' }}>
-          <h2>YOUR WATCHLIST{favorites.length > 0 ? ` · ${favorites.length}` : ''}</h2>
+      <section className={`${styles['home-watchlist']} ${db['watchlist-panel']}`} aria-label="Watchlist summary">
+        <div className={db['panel-head']}>
+          <h2 className={db['panel-title']}>YOUR WATCHLIST{favorites.length > 0 ? ` · ${favorites.length}` : ''}</h2>
           {favorites.length > 5 && (
             <button
               type="button"
               onClick={() => router.push('/discover')}
-              style={{ background: 'transparent', border: 0, color: '#ffffff', fontFamily: 'var(--font-mono)', fontSize: '11px', cursor: 'pointer' }}
+              className={db['panel-link']}
             >
               View all in Discover →
             </button>
           )}
         </div>
 
-        {/* Folders: persistent chips beside ALL. A folder exists from the
-            moment it is created — empty included — and every row carries it
-            or stays ungrouped. Selected folders grow manage controls. */}
+        {/* Folders: compact tab strip with inline creation and contextual
+            actions pinned neatly to the active folder — zero dead gaps. */}
         {favorites.length > 0 || folderNames.length > 0 ? (
           <div className={db['folder-bar']} aria-label="Watchlist folders">
-            <button
-              type="button"
-              className={`${db.chip}${groupFilter === null ? ` ${db['is-active']}` : ''}`}
-              onClick={() => setGroupFilter(null)}
-              aria-pressed={groupFilter === null}
-              title="Show the whole watchlist"
-            >
-              ALL · {favorites.length}
-            </button>
-            {folderNames.map((name) => {
-              const active = groupFilter === name;
-              return (
-                <span key={name} className={`${db['folder-chip-group']}${active ? ` ${db['is-active']}` : ''}`}>
-                  {renamingFolder === name ? (
-                    <input
-                      className={db['chip-rename']}
-                      value={renameDraft}
-                      maxLength={MAX_GROUP_NAME_LENGTH}
-                      aria-label={`Rename folder ${name}`}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          commitFolderRename();
-                        }
-                        if (e.key === 'Escape') {
-                          e.preventDefault();
-                          setRenamingFolder(null);
-                        }
-                      }}
-                      onBlur={commitFolderRename}
-                      autoFocus
-                    />
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className={`${db.chip}${active ? ` ${db['is-active']}` : ''}`}
-                        onClick={() => setGroupFilter(name)}
-                        aria-pressed={active}
-                        title={`Filter watchlist: ${name}`}
-                      >
-                        {name} · {folderCounts[name] ?? 0}
-                      </button>
-                      <button
-                        type="button"
-                        className={db['chip-ghost']}
-                        title="Rename folder"
+            <div className={db['folder-tabs']}>
+              <button
+                type="button"
+                className={`${db.chip}${groupFilter === null ? ` ${db['is-active']}` : ''}`}
+                onClick={() => {
+                  setGroupFilter(null);
+                  setConfirmDeleteFolder(null);
+                  setGroupPicker(null);
+                }}
+                aria-pressed={groupFilter === null}
+                title="Show the whole watchlist"
+              >
+                <span>All</span>
+                <span className={db['chip-count']}>{favorites.length}</span>
+              </button>
+              {folderNames.map((name) => {
+                const active = groupFilter === name;
+                if (renamingFolder === name) {
+                  return (
+                    <span key={name} className={db['folder-inline-form']}>
+                      <i className="fa-regular fa-folder" aria-hidden="true" />
+                      <input
+                        className={db['chip-rename']}
+                        value={renameDraft}
+                        maxLength={MAX_GROUP_NAME_LENGTH}
                         aria-label={`Rename folder ${name}`}
-                        onClick={() => startFolderRename(name)}
-                      >
-                        <i className="fa-solid fa-pen" aria-hidden="true"></i>
-                      </button>
-                      <button
-                        type="button"
-                        className={`${db['chip-ghost']}${confirmDeleteFolder === name ? ` ${db['is-armed']}` : ''}`}
-                        title={confirmDeleteFolder === name ? 'Click again to delete the folder' : 'Delete folder (keeps its tickers)'}
-                        aria-label={confirmDeleteFolder === name ? `Confirm delete folder ${name}` : `Delete folder ${name}`}
-                        onClick={() => requestFolderDelete(name)}
-                      >
-                        <i className="fa-solid fa-trash" aria-hidden="true"></i>
-                      </button>
-                    </>
-                  )}
-                </span>
-              );
-            })}
-            {folderNames.length < MAX_GROUPS && (
-              <div className={GROUP_PICKER_CLASS} style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  className={db.chip}
-                  aria-expanded={groupPicker === 'composer'}
-                  aria-haspopup="dialog"
-                  title="Create a folder"
-                  onClick={() => {
-                    const next = groupPicker === 'composer' ? null : 'composer';
-                    setGroupPicker(next);
-                    setPendingFolderName('');
-                  }}
-                >
-                  + FOLDER
-                </button>
-                {groupPicker === 'composer' && (
-                  <div className={db.picker}>
-                    <input
-                      ref={composerRef}
-                      className={db['picker-input']}
-                      value={pendingFolderName}
-                      maxLength={MAX_GROUP_NAME_LENGTH}
-                      placeholder="Folder name…"
-                      aria-label="New folder name"
-                      onChange={(e) => setPendingFolderName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          commitPendingFolder('composer');
-                        }
-                      }}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitFolderRename();
+                          }
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setRenamingFolder(null);
+                          }
+                        }}
+                        onBlur={commitFolderRename}
+                        autoFocus
+                      />
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`${db.chip}${active ? ` ${db['is-active']}` : ''}`}
+                    onClick={() => {
+                      setGroupFilter(name);
+                      setConfirmDeleteFolder(null);
+                      if (groupPicker === '__manage__') setGroupPicker(null);
+                    }}
+                    onDoubleClick={() => startFolderRename(name)}
+                    aria-pressed={active}
+                    title={`Filter watchlist: ${name} (double-click to rename)`}
+                  >
+                    <i
+                      className={active ? 'fa-solid fa-folder-open' : 'fa-regular fa-folder'}
+                      aria-hidden="true"
                     />
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <span className={db['chip-label']}>{name}</span>
+                    <span className={db['chip-count']}>{folderCounts[name] ?? 0}</span>
+                  </button>
+                );
+              })}
+              {folderNames.length < MAX_GROUPS && (
+                <div className={GROUP_PICKER_CLASS}>
+                  {groupPicker === '__composer__' ? (
+                    <form
+                      className={db['folder-inline-form']}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitPendingFolder('composer');
+                      }}
+                    >
+                      <input
+                        ref={composerRef}
+                        className={db['chip-rename']}
+                        value={pendingFolderName}
+                        maxLength={MAX_GROUP_NAME_LENGTH}
+                        placeholder="Folder name…"
+                        aria-label="New folder name"
+                        onChange={(e) => setPendingFolderName(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className={db['inline-icon-btn']}
+                        disabled={!normalizeGroupName(pendingFolderName)}
+                        aria-label="Create folder"
+                        title="Create folder"
+                      >
+                        <i className="fa-solid fa-check" aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
-                        className={db['picker-create']}
-                        onClick={() => commitPendingFolder('composer')}
-                        disabled={!normalizeGroupName(pendingFolderName)}
+                        className={db['inline-icon-btn']}
+                        aria-label="Cancel new folder"
+                        title="Cancel"
+                        onClick={() => {
+                          setGroupPicker(null);
+                          setPendingFolderName('');
+                        }}
                       >
-                        CREATE
+                        <i className="fa-solid fa-xmark" aria-hidden="true" />
                       </button>
-                    </div>
-                    <p className={db['picker-hint']}>
-                      Folders stay next to ALL — empty ones included — until deleted. Put tickers in with a row&apos;s + folder chip.
-                    </p>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`${db.chip} ${db['chip-add']}`}
+                      title="Create a folder"
+                      aria-label="Create a folder"
+                      onClick={() => {
+                        setGroupPicker('__composer__');
+                        setPendingFolderName('');
+                      }}
+                    >
+                      <i className="fa-solid fa-plus" aria-hidden="true" />
+                      {folderNames.length === 0 && <span>Folder</span>}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {groupFilter && renamingFolder !== groupFilter && (
+              <div className={db['folder-manage']}>
+                {favorites.length > 0 && (
+                  <div className={GROUP_PICKER_CLASS} style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      className={`${db['manage-btn']}${groupPicker === '__manage__' ? ` ${db['is-open']}` : ''}`}
+                      aria-expanded={groupPicker === '__manage__'}
+                      aria-haspopup="dialog"
+                      title={`Add or remove tickers in ${groupFilter}`}
+                      onClick={() => setGroupPicker(groupPicker === '__manage__' ? null : '__manage__')}
+                    >
+                      <i className="fa-solid fa-list-check" aria-hidden="true" />
+                      <span>Tickers</span>
+                    </button>
+                    {groupPicker === '__manage__' && (
+                      <div className={`${db.picker} ${db['is-end']}`}>
+                        <span className={db['picker-title']}>TICKERS IN {groupFilter.toUpperCase()}</span>
+                        <div className={db['picker-scroll']}>
+                          {favorites.map((ticker) => {
+                            const inThisFolder = groups[ticker] === groupFilter;
+                            const otherFolder = groups[ticker] && !inThisFolder ? groups[ticker] : null;
+                            return (
+                              <button
+                                key={ticker}
+                                type="button"
+                                className={`${db.option}${inThisFolder ? ` ${db['is-active']}` : ''}`}
+                                onClick={() => setTickerGroup(ticker, inThisFolder ? '' : groupFilter, false)}
+                              >
+                                <span className={`${db['option-check']}${inThisFolder ? ` ${db['is-checked']}` : ''}`} aria-hidden="true">
+                                  {inThisFolder && <i className="fa-solid fa-check" />}
+                                </span>
+                                <span className={db['option-label']}>{fxDisplaySymbol(ticker)}</span>
+                                {otherFolder && (
+                                  <span className={db['option-sub']}>{otherFolder}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
+                <button
+                  type="button"
+                  className={db['manage-icon']}
+                  title={`Rename ${groupFilter}`}
+                  aria-label={`Rename folder ${groupFilter}`}
+                  onClick={() => startFolderRename(groupFilter)}
+                >
+                  <i className="fa-solid fa-pen" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`${db['manage-icon']}${confirmDeleteFolder === groupFilter ? ` ${db['is-armed']}` : ''}`}
+                  title={confirmDeleteFolder === groupFilter ? 'Click again to delete folder' : 'Delete folder (keeps its tickers)'}
+                  aria-label={confirmDeleteFolder === groupFilter ? `Confirm delete folder ${groupFilter}` : `Delete folder ${groupFilter}`}
+                  onClick={() => requestFolderDelete(groupFilter)}
+                >
+                  <i className="fa-solid fa-trash" aria-hidden="true" />
+                  {confirmDeleteFolder === groupFilter && <span>Delete?</span>}
+                </button>
               </div>
             )}
           </div>
@@ -598,8 +676,11 @@ export default function HomePage() {
               const price = quote?.price;
               const change = quote?.change;
               const isUp = (change ?? 0) >= 0;
+              const rowPickerId = `row:${t}`;
+              const assignedFolder = groups[t];
+              const showFolderTag = Boolean(assignedFolder && groupFilter === null);
               return (
-                <div key={t} className={styles['home-watchlist-row']}>
+                <div key={t} className={`${styles['home-watchlist-row']} ${db['watchlist-row']}`}>
                   <button type="button" className={styles['home-watchlist-asset']} onClick={() => router.push(`/ticker/${encodeURIComponent(t)}`)}>
                     <span className={styles['home-watchlist-symbol']}>{fxDisplaySymbol(t)}</span>
                     <span className={styles['home-watchlist-price']}>
@@ -619,74 +700,80 @@ export default function HomePage() {
                   <div className={GROUP_PICKER_CLASS} style={{ position: 'relative' }}>
                     <button
                       type="button"
-                      className={`${db['row-chip']}${groups[t] ? ` ${db['is-set']}` : ''}`}
-                      aria-expanded={groupPicker === t}
+                      className={showFolderTag ? `${db['row-chip']} ${db['is-set']}` : `${db['row-folder-btn']}${groupPicker === rowPickerId ? ` ${db['is-open']}` : ''}`}
+                      aria-expanded={groupPicker === rowPickerId}
                       aria-haspopup="dialog"
-                      title={groups[t] ? `Folder: ${groups[t]}` : 'Assign to a folder'}
+                      title={assignedFolder ? `Folder: ${assignedFolder} (click to change)` : 'Move to folder'}
+                      aria-label={assignedFolder ? `Change folder for ${t} (currently ${assignedFolder})` : `Assign ${t} to a folder`}
                       onClick={() => {
-                        setGroupPicker(groupPicker === t ? null : t);
+                        setGroupPicker(groupPicker === rowPickerId ? null : rowPickerId);
                         setPendingFolderName('');
                       }}
                     >
-                      {groups[t] ?? '+ folder'}
+                      <i className="fa-regular fa-folder" aria-hidden="true" />
+                      {showFolderTag && <span className={db['row-chip-label']}>{assignedFolder}</span>}
                     </button>
-                    {groupPicker === t && (
+                    {groupPicker === rowPickerId && (
                       <div className={`${db.picker} ${db['is-end']}`}>
                         <span className={db['picker-title']}>
-                          ASSIGN FOLDER
+                          MOVE TO FOLDER
                         </span>
                         {folderNames.length === 0 ? (
                           <span className={db['picker-note']}>
                             No folders yet — create one below.
                           </span>
                         ) : (
-                          folderNames.map((name) => (
+                          <div className={db['picker-scroll']}>
+                            {folderNames.map((name) => (
+                              <button
+                                key={name}
+                                type="button"
+                                className={`${db.option}${assignedFolder === name ? ` ${db['is-active']}` : ''}`}
+                                onClick={() => setTickerGroup(t, name)}
+                              >
+                                <i className={assignedFolder === name ? 'fa-solid fa-folder-open' : 'fa-regular fa-folder'} aria-hidden="true" />
+                                <span className={db['option-label']}>{name}</span>
+                                {assignedFolder === name && (
+                                  <i className="fa-solid fa-check" aria-hidden="true"></i>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {assignedFolder && (
+                          <button type="button" className={`${db.option} ${db['option-clear']}`} onClick={() => setTickerGroup(t, '')}>
+                            <i className="fa-solid fa-xmark" aria-hidden="true" />
+                            <span className={db['option-label']}>Remove from folder</span>
+                          </button>
+                        )}
+                        {folderNames.length < MAX_GROUPS && (
+                          <div className={db['picker-new']}>
+                            <input
+                              ref={composerRef}
+                              className={db['picker-input']}
+                              value={pendingFolderName}
+                              maxLength={MAX_GROUP_NAME_LENGTH}
+                              placeholder="New folder…"
+                              aria-label="New folder name"
+                              onChange={(e) => setPendingFolderName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitPendingFolder('row', t);
+                                }
+                              }}
+                            />
                             <button
-                              key={name}
                               type="button"
-                              className={`${db.option}${groups[t] === name ? ` ${db['is-active']}` : ''}`}
-                              onClick={() => setTickerGroup(t, name)}
+                              aria-label="Create and assign"
+                              onClick={() => commitPendingFolder('row', t)}
+                              disabled={!normalizeGroupName(pendingFolderName)}
+                              className={db['picker-create']}
                             >
-                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
-                              {groups[t] === name && (
-                                <i className="fa-solid fa-check" aria-hidden="true"></i>
-                              )}
+                              <i className="fa-solid fa-plus" aria-hidden="true" />
                             </button>
-                          ))
+                          </div>
                         )}
-                        {groups[t] && (
-                          <button type="button" className={db.option} onClick={() => setTickerGroup(t, '')}>
-                            No folder
-                          </button>
-                        )}
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <input
-                            ref={composerRef}
-                            className={db['picker-input']}
-                            style={{ flex: 1, minWidth: 0, fontSize: '11px', padding: '6px 8px' }}
-                            value={pendingFolderName}
-                            maxLength={MAX_GROUP_NAME_LENGTH}
-                            placeholder="New folder…"
-                            aria-label="New folder name"
-                            onChange={(e) => setPendingFolderName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitPendingFolder('row');
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            aria-label="Create and assign"
-                            onClick={() => commitPendingFolder('row')}
-                            disabled={!normalizeGroupName(pendingFolderName)}
-                            style={{ padding: '0 10px' }}
-                            className={db['picker-create']}
-                          >
-                            ＋
-                          </button>
-                        </div>
                       </div>
                     )}
                   </div>
@@ -706,10 +793,18 @@ export default function HomePage() {
             })}
             </div>
           ) : (
-            <div style={{ padding: '18px 0', textAlign: 'center', border: '1px dashed var(--border-glass)', borderRadius: '10px', marginTop: '10px' }}>
-              <p style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: '#888899', margin: 0 }}>
-                No tickers in {groupFilter} yet — assign one via a row&apos;s + folder chip.
+            <div className={db['folder-empty']}>
+              <p className={db['folder-empty-text']}>
+                No tickers in <strong>{groupFilter}</strong> yet.
               </p>
+              <button
+                type="button"
+                className={db['folder-empty-btn']}
+                onClick={() => setGroupPicker('__manage__')}
+              >
+                <i className="fa-solid fa-plus" aria-hidden="true" />
+                <span>Add tickers</span>
+              </button>
             </div>
           )
         ) : (
@@ -728,6 +823,9 @@ export default function HomePage() {
           </div>
         )}
       </section>
+
+      <LiveMarketWire />
+      </div>
 
       {/* Shortcuts to the rest of the app */}
       <section aria-label="Shortcuts" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginTop: '20px' }}>

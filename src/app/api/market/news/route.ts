@@ -2,8 +2,8 @@ import { NextRequest } from 'next/server';
 import { newsFetchService } from '@/services/news/news.fetch.service';
 import { jsonResponse, errorResponse } from '@/app/lib/api-helpers';
 
-/** Top strip shows two headline chips; the extra depth feeds the popover. */
-const MAX_STRIP_HEADLINES = 12;
+/** Return enough recent items across beats so desk tabs stay populated. */
+const MAX_STRIP_HEADLINES = 36;
 
 /**
  * GET /api/market/news — the few newest market headlines across every
