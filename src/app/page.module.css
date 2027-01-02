@@ -9,8 +9,7 @@
 
 /* ── In-content navbar ───────────────────────────────────────────────────── */
 .dash-nav {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 60;
   display: flex;
   align-items: center;
@@ -18,7 +17,7 @@
   flex-wrap: wrap;
   padding: 8px 2px 10px;
   /* No card: the bar IS the page colour. The bottom separator is the whole
-     frame it needs — content slides away beneath it while pinned. */
+     frame it needs, and it stays anchored in the page flow while scrolling. */
   background: var(--bg-primary);
   border: 0;
   border-bottom: 1px solid var(--border-glass);

@@ -27,6 +27,11 @@ import {
   writeProfile,
 } from '../layout/profile-state';
 import ModelPicker from './ModelPicker';
+import {
+  NOTIFICATION_INBOX_KEY,
+  NOTIFICATION_STATE_KEY,
+  NOTIFICATIONS_CLEARED_EVENT,
+} from '@/shared/notifications';
 
 interface SettingsConfig {
   provider: string;
@@ -834,69 +839,73 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
         
         {/* Sidebar */}
         <div style={{
-          width: '240px', background: 'var(--surface-gradient)',
+          width: '216px', background: 'var(--surface-gradient)',
           borderRight: '1px solid rgba(255, 255, 255, 0.05)',
           display: 'flex', flexDirection: 'column'
         }}>
-          <div style={{ padding: '24px 24px 12px 24px' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>Settings</h2>
+          <div style={{ padding: '18px 18px 10px 18px' }}>
+            <h2 style={{ fontSize: '15px', fontWeight: 600, margin: 0, lineHeight: 1.2, color: 'var(--text-primary)' }}>Settings</h2>
           </div>
           
-          <div style={{ display: 'flex', flexDirection: 'column', padding: '0 12px', gap: '4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', padding: '0 8px', gap: '2px' }}>
             <button
               onClick={() => setActiveTab('profile')}
               style={{
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px',
-                borderRadius: '8px', cursor: 'pointer', border: 'none',
+                display: 'flex', alignItems: 'center', gap: '9px', minHeight: '30px', padding: '0 10px',
+                borderRadius: '8px', cursor: 'pointer', border: 'none', textAlign: 'left',
                 background: activeTab === 'profile' ? 'var(--text-primary)' : 'transparent',
                 color: activeTab === 'profile' ? 'var(--bg-primary)' : 'var(--text-secondary)',
-                fontWeight: activeTab === 'profile' ? 600 : 500, fontSize: '13px',
+                fontWeight: activeTab === 'profile' ? 600 : 500, fontSize: '12.5px', lineHeight: 1.2,
                 transition: 'all 0.15s ease'
               }}
             >
-              <i className="fa-solid fa-user" style={{ fontSize: '14px' }}></i> Profile
+              <i className="fa-solid fa-user" style={{ width: '16px', textAlign: 'center', fontSize: '13px', lineHeight: 1, flexShrink: 0 }}></i>
+              <span>Profile</span>
             </button>
 
             <button
               onClick={() => setActiveTab('providers')}
               style={{
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px',
-                borderRadius: '8px', cursor: 'pointer', border: 'none',
+                display: 'flex', alignItems: 'center', gap: '9px', minHeight: '30px', padding: '0 10px',
+                borderRadius: '8px', cursor: 'pointer', border: 'none', textAlign: 'left',
                 background: activeTab === 'providers' ? 'var(--text-primary)' : 'transparent',
                 color: activeTab === 'providers' ? 'var(--bg-primary)' : 'var(--text-secondary)',
-                fontWeight: activeTab === 'providers' ? 600 : 500, fontSize: '13px',
+                fontWeight: activeTab === 'providers' ? 600 : 500, fontSize: '12.5px', lineHeight: 1.2,
                 transition: 'all 0.15s ease'
               }}
             >
-              <i className="fa-solid fa-cloud" style={{ fontSize: '14px' }}></i> Providers
+              <i className="fa-solid fa-cloud" style={{ width: '16px', textAlign: 'center', fontSize: '13px', lineHeight: 1, flexShrink: 0 }}></i>
+              <span>Providers</span>
             </button>
 
             <button
               onClick={() => setActiveTab('appearance')}
               style={{
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px',
-                borderRadius: '8px', cursor: 'pointer', border: 'none',
+                display: 'flex', alignItems: 'center', gap: '9px', minHeight: '30px', padding: '0 10px',
+                borderRadius: '8px', cursor: 'pointer', border: 'none', textAlign: 'left',
                 background: activeTab === 'appearance' ? 'var(--text-primary)' : 'transparent',
                 color: activeTab === 'appearance' ? 'var(--bg-primary)' : 'var(--text-secondary)',
-                fontWeight: activeTab === 'appearance' ? 600 : 500, fontSize: '13px',
+                fontWeight: activeTab === 'appearance' ? 600 : 500, fontSize: '12.5px', lineHeight: 1.2,
                 transition: 'all 0.15s ease'
               }}
             >
-              <i className="fa-solid fa-palette" style={{ fontSize: '14px' }}></i> Appearance
+              <i className="fa-solid fa-palette" style={{ width: '16px', textAlign: 'center', fontSize: '13px', lineHeight: 1, flexShrink: 0 }}></i>
+              <span>Appearance</span>
             </button>
 
             <button 
               onClick={() => setActiveTab('general')}
               style={{
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px',
-                borderRadius: '8px', cursor: 'pointer', border: 'none',
+                display: 'flex', alignItems: 'center', gap: '9px', minHeight: '30px', padding: '0 10px',
+                borderRadius: '8px', cursor: 'pointer', border: 'none', textAlign: 'left',
                 background: activeTab === 'general' ? 'var(--text-primary)' : 'transparent',
                 color: activeTab === 'general' ? 'var(--bg-primary)' : 'var(--text-secondary)',
-                fontWeight: activeTab === 'general' ? 600 : 500, fontSize: '13px',
+                fontWeight: activeTab === 'general' ? 600 : 500, fontSize: '12.5px', lineHeight: 1.2,
                 transition: 'all 0.15s ease'
               }}
             >
-              <i className="fa-solid fa-sliders" style={{ fontSize: '14px' }}></i> General
+              <i className="fa-solid fa-sliders" style={{ width: '16px', textAlign: 'center', fontSize: '13px', lineHeight: 1, flexShrink: 0 }}></i>
+              <span>General</span>
             </button>
           </div>
         </div>
@@ -1647,11 +1656,14 @@ export default function SettingsModal({ isOpen, initialTab = 'profile', onClose 
                               window.localStorage.removeItem('boz_chat_sessions');
                               window.localStorage.removeItem('boz_favorites');
                               window.localStorage.removeItem('boz_screeners_config_v2');
+                              window.localStorage.removeItem(NOTIFICATION_STATE_KEY);
+                              window.localStorage.removeItem(NOTIFICATION_INBOX_KEY);
                             } catch {
                               // Storage already unavailable; still notify listeners.
                             }
                             window.dispatchEvent(new Event('boz_chat_updated'));
                             window.dispatchEvent(new Event('boz_favorites_changed'));
+                            window.dispatchEvent(new Event(NOTIFICATIONS_CLEARED_EVENT));
                             showToast('Local data cleared');
                           }}
                           style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--danger)', padding: '8px 14px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}

@@ -352,6 +352,7 @@ export function loadListedSessions(
     const result = reconcileInterruptedSessions(stored, isActive);
     if (result.changed) {
       writeSessions(storage, result.sessions);
+      announceSessionsChanged();
       listed = result.sessions;
     }
   }

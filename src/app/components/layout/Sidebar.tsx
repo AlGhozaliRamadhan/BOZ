@@ -18,6 +18,7 @@ import {
 } from '../../chat/_lib/chat-list';
 import { isStreamActive, stopStream } from '../../chat/_lib/chat-stream-manager';
 import type { ChatGenerationStatus } from '@/shared/chat-generation-status';
+import { OPEN_UPDATE_PROMPT_EVENT } from '@/shared/notifications';
 import {
   DEFAULT_PROFILE,
   PROFILE_EVENT,
@@ -155,8 +156,13 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
 
   useEffect(() => {
     const handleOpenAbout = () => setIsAboutOpen(true);
+    const handleOpenUpdatePrompt = () => setIsUpdatePromptOpen(true);
     window.addEventListener('boz_open_about', handleOpenAbout);
-    return () => window.removeEventListener('boz_open_about', handleOpenAbout);
+    window.addEventListener(OPEN_UPDATE_PROMPT_EVENT, handleOpenUpdatePrompt);
+    return () => {
+      window.removeEventListener('boz_open_about', handleOpenAbout);
+      window.removeEventListener(OPEN_UPDATE_PROMPT_EVENT, handleOpenUpdatePrompt);
+    };
   }, []);
 
   // Update availability, the once-per-session startup prompt, and the host's
@@ -434,7 +440,7 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
           title={collapsed ? 'Open profile menu' : undefined}
         >
           <div className="sidebar-profile-avatar" style={{ position: 'relative', background: profile.avatarColor, borderColor: 'transparent', color: '#ffffff' }} aria-hidden="true">
-            {profileInitial(profile.displayName) || <i className="fa-solid fa-user" style={{ fontSize: '13px', opacity: 0.85 }}></i>}
+            {profileInitial(profile.displayName) || <i className="fa-solid fa-user" style={{ fontSize: '11px', opacity: 0.85 }}></i>}
             {updateAvailable && (
               <span className="sidebar-update-dot" title="BOZ update available" />
             )}
@@ -448,7 +454,7 @@ export default function Sidebar({ collapsed, mobileOpen, onToggle }: SidebarProp
           {!collapsed && (
             <div className="sidebar-profile-actions-wrapper">
               <div className="sidebar-profile-action" aria-label="Menu">
-                <i className="fa-solid fa-ellipsis" style={{ fontSize: '13px' }}></i>
+                <i className="fa-solid fa-ellipsis" style={{ fontSize: '12px' }}></i>
               </div>
             </div>
           )}
