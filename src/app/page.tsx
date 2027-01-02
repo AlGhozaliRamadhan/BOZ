@@ -5,10 +5,9 @@ import { useRouter } from 'next/navigation';
 import styles from './ticker/[ticker]/TickerPage.module.css';
 import db from './page.module.css';
 import { MiniCalendarWidget } from '@/app/components/layout/MarketStatusStrip';
-import { WatchlistAlerts } from '@/app/components/layout/WatchlistAlerts';
 import { LiveMarketWire } from './_dashboard/LiveMarketWire';
 import AreaChart from '@/app/components/ui/AreaChart';
-import { findBigMovers, loadRecentTickers } from '@/shared/discover';
+import { loadRecentTickers } from '@/shared/discover';
 import { formatFxRate, fxDisplaySymbol, parseFxSymbol } from '@/shared/fx';
 import {
   assignWatchlistGroup,
@@ -348,16 +347,6 @@ export default function HomePage() {
     };
   }, [favorites]);
 
-  // In-app move alerts: watchlist names moving ±3% today. No browser notify.
-  const movers = useMemo(
-    () =>
-      findBigMovers(
-        favorites.map(t => ({ ticker: t, changePercent: favoriteQuotes[t]?.changePercent })),
-        3,
-      ),
-    [favorites, favoriteQuotes],
-  );
-
   const selectedQuote = selectedSymbol ? favoriteQuotes[selectedSymbol] : undefined;
   const selectedChange = selectedQuote?.changePercent;
   const selectedUp = (selectedChange ?? 0) >= 0;
@@ -404,13 +393,6 @@ export default function HomePage() {
               NO FAVOURITE YET — STAR A TICKER TO CHART IT
             </span>
           )}
-        </div>
-        <div className={db['dash-actions']}>
-          <WatchlistAlerts
-            movers={movers}
-            quotes={favoriteQuotes}
-            onSelect={(ticker) => router.push(`/ticker/${encodeURIComponent(ticker)}`)}
-          />
         </div>
       </nav>
 

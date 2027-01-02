@@ -26,6 +26,7 @@ import {
 } from '@/shared/chat-stream-failure';
 import type { ToolResult } from '@/shared/chat-tool-results';
 import type { InterruptedRun } from '@/shared/chat-interrupted';
+import { CHAT_STREAM_FINISHED_EVENT } from '@/shared/notifications';
 
 export type StreamSnapshotStatus = 'streaming' | 'done' | 'error' | 'cancelled';
 
@@ -538,6 +539,19 @@ async function runStream(
     notify(handle);
     activeStreams.delete(sessionId);
     handle.resolveSettled();
+    if (typeof window !== 'undefined' && (snapshotStatus === 'done' || snapshotStatus === 'error')) {
+      try {
+        window.dispatchEvent(new CustomEvent(CHAT_STREAM_FINISHED_EVENT, {
+          detail: {
+            sessionId,
+            status: snapshotStatus,
+            completedAt: Date.now(),
+          },
+        }));
+      } catch {
+        // Notification broadcast must never break stream settlement.
+      }
+    }
     try {
       const completedAt = Date.now();
       console.info('[chat-stream] finished', {

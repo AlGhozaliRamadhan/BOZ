@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getShellNavigationTarget } from './shell-menu';
 import { searchShellCommands, type SettingsTab, type ShellCommand } from './shell-commands';
+import { NotificationCenter } from './NotificationCenter';
+import { CLOSE_NOTIFICATIONS_EVENT } from '@/shared/notifications';
 
 interface AppMenuBarProps {
   onToggleSidebar: () => void;
@@ -62,6 +64,7 @@ export default function AppMenuBar({
   }, []);
 
   const openSearch = () => {
+    window.dispatchEvent(new Event(CLOSE_NOTIFICATIONS_EVENT));
     setSearchOpen(true);
     searchInputRef.current?.focus();
   };
@@ -171,13 +174,13 @@ export default function AppMenuBar({
 
   const handleTitleBarDoubleClick = (event: React.MouseEvent) => {
     if (!isDesktopWindow) return;
-    if ((event.target as HTMLElement).closest('button, a, input, [role="listbox"], [role="option"]')) return;
+    if ((event.target as HTMLElement).closest('button, a, input, [role="listbox"], [role="option"], [role="dialog"]')) return;
     void runWindowCommand('toggleMaximize');
   };
 
   const handleTitleBarMouseDown = (event: React.MouseEvent) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement).closest('button, a, input, [role="listbox"], [role="option"]')) return;
+    if ((event.target as HTMLElement).closest('button, a, input, [role="listbox"], [role="option"], [role="dialog"]')) return;
     void (async () => {
       try {
         const { getCurrentWindow } = await import('@tauri-apps/api/window');
@@ -237,7 +240,10 @@ export default function AppMenuBar({
               setQuery(event.target.value);
               setSearchOpen(true);
             }}
-            onFocus={() => setSearchOpen(true)}
+            onFocus={() => {
+              window.dispatchEvent(new Event(CLOSE_NOTIFICATIONS_EVENT));
+              setSearchOpen(true);
+            }}
             onKeyDown={handleSearchKeyDown}
           />
           {query && (
@@ -284,6 +290,9 @@ export default function AppMenuBar({
       </div>
 
       <div className="app-menu-bar-right">
+        <div className="app-menu-bar-actions">
+          <NotificationCenter />
+        </div>
         {isDesktopWindow && (
           <div className="app-menu-window-controls" aria-label="Window controls">
             <button type="button" className="app-menu-window-button" onClick={() => void runWindowCommand('minimize')} title="Minimize" aria-label="Minimize">
